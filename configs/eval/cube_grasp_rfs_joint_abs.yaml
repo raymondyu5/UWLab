@@ -1,0 +1,7 @@
+task_id: UW-FrankaLeap-GraspCube-JointAbs-v0
+diffusion_path: logs/bc_cfm_pcd_cube_base70_retry40_0508_absjoint_h16_hist4_extnoise_fast
+device: cuda:0
+num_envs: 64
+spawn: random_5_trials
+record_video: true
+record_plots: false
