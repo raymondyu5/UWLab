@@ -25,12 +25,13 @@ apptainer exec --nv --fakeroot "${OVERLAY[@]}" \
   --bind $B/outputs:/workspace/uwlab/outputs \
   --bind $B/data_storage:/workspace/uwlab/data_storage \
   --bind $B/tmp/$JOB/isaaclab:/tmp/isaaclab \
+  --bind /gscratch/weirdlab/will/hf_cache:/hf_cache \
   ${EXTRA_APPTAINER_BINDS:-} \
   --pwd /workspace/uwlab \
   $B/uw-lab_latest.sif \
   /bin/bash -c '
     unset CONDA_PREFIX CONDA_DEFAULT_ENV
-    export WANDB_INSECURE_DISABLE_SSL=true
+    export WANDB_INSECURE_DISABLE_SSL=true HF_HOME=/hf_cache HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
     cd /workspace/uwlab
     eval "$1"
   ' -- "$1"
