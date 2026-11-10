@@ -67,6 +67,14 @@ targets = [
     (u.action_manager, "apply_action", "action.apply"),
     (u, "_reset_idx", "reset_idx"),
 ]
+sc = u.scene
+for group in ("articulations", "rigid_objects", "deformable_objects", "sensors"):
+    for ename, ent in getattr(sc, group, {}).items():
+        targets.append((ent, "update", f"  {group}/{ename}.update"))
+        targets.append((ent, "write_data_to_sim", f"  {group}/{ename}.write_data_to_sim"))
+        for aname, act in getattr(ent, "actuators", {}).items():
+            targets.append((act, "compute", f"    actuator {ename}/{aname}.compute ({type(act).__name__})"))
+print("[ENVPROFILE] scene entities:", {g: list(getattr(sc, g, {}).keys()) for g in ("articulations", "rigid_objects", "sensors")}, flush=True)
 for obj, name, label in targets:
     if hasattr(obj, name):
         wrap(obj, name, label)
