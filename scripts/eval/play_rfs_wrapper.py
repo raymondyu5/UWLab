@@ -55,6 +55,8 @@ parser.add_argument(
     help="eval/distill/rl → env parse mode.",
 )
 parser.add_argument("--seed", type=int, default=42)
+parser.add_argument("--cfm_autocast", action="store_true", default=False, help="Override rfs.cfm_autocast (bf16 CFM inference).")
+parser.add_argument("--fast_substeps", action="store_true", default=False, help="Override rfs.fast_substeps (see grasp/mdp/fast_step.py).")
 parser.add_argument("--output_dir", type=str, default=None, help="Eval logs / videos root.")
 parser.add_argument(
     "--asymmetric_ac",
@@ -168,6 +170,9 @@ def main():
     cfg = _load_yaml(rfs_yaml_path)
     ppo_cfg = cfg["ppo"]
     rfs_cfg = cfg["rfs"]
+    for flag in ("cfm_autocast", "fast_substeps"):
+        if getattr(args_cli, flag):
+            rfs_cfg[flag] = True
 
     noise_dims = _parse_dims(args_cli.noise_dims or rfs_cfg["noise_dims"])
     residual_dims = _parse_dims(args_cli.residual_dims or rfs_cfg.get("residual_dims") or "")

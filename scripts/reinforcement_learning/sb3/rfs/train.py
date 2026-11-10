@@ -56,6 +56,10 @@ parser.add_argument("--eval_interval", type=int, default=None,
                     help="Override eval.interval.")
 parser.add_argument("--eval_spawn", type=str, default=None,
                     help="Override eval.spawn config name.")
+parser.add_argument("--cfm_autocast", action="store_true", default=False,
+                    help="Override rfs.cfm_autocast: bf16 autocast for CFM inference (~25%% faster CFM).")
+parser.add_argument("--fast_substeps", action="store_true", default=False,
+                    help="Override rfs.fast_substeps: skip redundant per-substep sensor/actuator work (see grasp/mdp/fast_step.py).")
 parser.add_argument("--no_eval_video", action="store_true", default=False)
 parser.add_argument("--eval_plots", action="store_true", default=False,
                     help="Legacy alias for --eval_debug_plots.")
@@ -200,6 +204,9 @@ def main():
     cfg = _load_cfg(args_cli.cfg)
     ppo_cfg = cfg["ppo"]
     rfs_cfg = cfg["rfs"]
+    for flag in ("cfm_autocast", "fast_substeps"):
+        if getattr(args_cli, flag):
+            rfs_cfg[flag] = True
     eval_cfg = cfg["eval"]
     reg_cfg = cfg.get("reg", None)
     use_gpu_buffer = cfg.get("gpu_buffer", True)

@@ -12,8 +12,8 @@
 cd /mmfs1/gscratch/weirdlab/will/UWLab
 for NAME in credit_card; do
   for V in base fast; do
-    CFG=arm_rfs_joint_cfg.yaml; [ $V = fast ] && CFG=arm_rfs_joint_cfg_fast.yaml
+    FLAG=""; [ $V = fast ] && FLAG="--fast_substeps"
     echo "=== EVAL $NAME $V ==="
-    bash scripts/cluster/run_in_container.sh "./uwlab.sh -p scripts/eval/play_rfs_wrapper.py --eval_cfg configs/eval/${NAME}_rfs_joint_abs.yaml --rfs_cfg configs/rl/$CFG --output_dir logs/eval/multi_${NAME}_$V --headless --num_envs 64 record_video=false"
+    bash scripts/cluster/run_in_container.sh "./uwlab.sh -p scripts/eval/play_rfs_wrapper.py --eval_cfg configs/eval/${NAME}_rfs_joint_abs.yaml --rfs_cfg configs/rl/arm_rfs_joint_cfg.yaml $FLAG --output_dir logs/eval/multi_${NAME}_$V --headless --num_envs 64 record_video=false"
   done
 done
