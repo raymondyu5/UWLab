@@ -7,10 +7,10 @@
 #SBATCH --gres=gpu:l40:1
 #SBATCH -c 8
 #SBATCH --mem=64G
-#SBATCH --time=00:40:00
+#SBATCH --time=00:14:00
 #SBATCH --output=/mmfs1/gscratch/weirdlab/will/UWLab/logs/slurm/%x-%j.out
 cd /mmfs1/gscratch/weirdlab/will/UWLab
-for NAME in credit_card plate_in_dishrack bottle_random_resets; do
+for NAME in credit_card plate_in_dishrack; do
   for V in base fast; do
     CFG=arm_rfs_joint_cfg.yaml; [ $V = fast ] && CFG=arm_rfs_joint_cfg_fast.yaml
     echo "=== EVAL $NAME $V ==="
