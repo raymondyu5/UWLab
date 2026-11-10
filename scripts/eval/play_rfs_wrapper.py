@@ -166,6 +166,8 @@ class GaussianNoisePolicy:
 
 def main():
     eval_cfg = _load_eval_cfg(args_cli.eval_cfg, args_cli.overrides)
+    if not args_cli.rfs_checkpoint:
+        args_cli.rfs_checkpoint = eval_cfg.get("rfs_checkpoint")
 
     diffusion_path = args_cli.diffusion_path or eval_cfg.get("diffusion_path") or eval_cfg.get("checkpoint")
     if diffusion_path is None:
