@@ -21,20 +21,12 @@ Usage:
 """
 
 import os
-import sys
 
 import yaml
 
-# Ensure third_party packages (dill, diffusion_policy) are importable.
-# isaac-sim's python.sh resets PYTHONPATH so we inject the paths here.
-_RFS_DIR = os.path.dirname(os.path.abspath(__file__))
-_UWLAB_DIR = os.path.abspath(os.path.join(_RFS_DIR, "../../../../"))
-for _p in [
-    os.path.join(_UWLAB_DIR, "third_party", "pip_packages"),
-    os.path.join(_UWLAB_DIR, "third_party", "diffusion_policy"),
-]:
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+from uwlab.utils.paths import setup_third_party_paths
+
+setup_third_party_paths()  # dill, diffusion_policy (Isaac's python.sh resets PYTHONPATH)
 
 import dill
 from collections import deque
@@ -48,6 +40,9 @@ import torch.nn as nn
 from torchcfm.conditional_flow_matching import ConditionalFlowMatcher
 
 from uwlab.eval.bc_obs_formatter import BCObsFormatter
+from uwlab.policy.backbone.multi_pcd_obs_encoder import MultiPCDObsEncoder
+from uwlab.policy.backbone.pcd.pointnet import PointNet
+from uwlab.policy.cfm_pcd_policy import CFMPCDPolicy
 from uwlab.utils.checkpoint import extract_ckpt_metadata, format_ckpt_metadata
 
 
@@ -66,10 +61,6 @@ class LPFilter(nn.Module):
             return self.y.clone()
         self.y = self.y + self.alpha * (x - self.y)
         return self.y.clone()
-
-from uwlab.policy.backbone.multi_pcd_obs_encoder import MultiPCDObsEncoder
-from uwlab.policy.backbone.pcd.pointnet import PointNet
-from uwlab.policy.cfm_pcd_policy import CFMPCDPolicy
 
 
 def _resolve_hydra_refs(cfg: dict) -> dict:
