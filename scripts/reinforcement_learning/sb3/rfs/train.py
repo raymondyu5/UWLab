@@ -336,6 +336,9 @@ def main():
         gamma=ppo_cfg["gamma"],
         ppo_history=rfs_cfg.get("ppo_history", False),
     )
+    if rfs_cfg.get("cfm_cuda_graph", False):
+        rfs_env.policy.use_cuda_graph = True
+        print("[INFO] CFM inference via CUDA graph replay")
     if rfs_cfg.get("cfm_autocast", False):
         rfs_env.policy.autocast_bf16 = True
         print("[INFO] CFM inference under bf16 autocast")
