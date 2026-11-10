@@ -288,7 +288,7 @@ def main():
         gamma=ppo_cfg["gamma"],
         ppo_history=rfs_cfg.get("ppo_history", False),
     )
-    rfs_env.enable_metrics_cache = True
+    rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
     if args_cli.profile_interval > 0:
         rfs_env.profile_interval = args_cli.profile_interval
         _enable_pcd_timing(env, rfs_env)

@@ -365,6 +365,10 @@ class RFSEvalCallback(BaseCallback):
             metrics_seen = getattr(self.rfs_env, "_metrics_seen", None)
             if metrics_seen is None:
                 return True
+            # One stacked GPU->CPU transfer instead of a sync per (env, metric) scalar read below.
+            keys = list(metrics_seen)
+            stacked = torch.stack([metrics_seen[k] for k in keys]).cpu().numpy()
+            metrics_seen = dict(zip(keys, stacked))
             # Lazily create extra buffers for any metrics beyond is_success / is_grasped.
             for key in metrics_seen:
                 if key not in ("is_success", "is_grasped") and key not in self._extra_buffers:

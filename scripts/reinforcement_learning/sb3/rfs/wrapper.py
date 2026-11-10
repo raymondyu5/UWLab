@@ -882,9 +882,8 @@ class RFSWrapper:
                 action[:, self.finger_start_dim:] = self.finger_filter(action[:, self.finger_start_dim:])
 
             if metrics_seen is not None:
-                metrics_np = self.unwrapped.metrics.get_metrics()
-                for k in metric_keys:
-                    metrics_seen[k] |= torch.from_numpy(metrics_np[k]).to(self.device).bool()
+                for k, v in self.unwrapped.metrics.get_metrics_tensors().items():
+                    metrics_seen[k] |= v
 
             self.last_action = action.detach()
             obs, step_rewards, terminated, truncated, info = self.env.step(action)
@@ -904,7 +903,8 @@ class RFSWrapper:
 
         # Reset formatter history for envs that auto-reset during this PPO step.
         # Use zeros for their past_actions update to match episode-start behavior.
-        if any_reset.any():
+        has_reset = bool(any_reset.any())  # single GPU->CPU sync, reused below
+        if has_reset:
             self.formatter.reset_envs(any_reset, self.last_obs["policy"])
             masked_action = self.last_action.clone()
             masked_action[any_reset] = 0.0
@@ -922,7 +922,7 @@ class RFSWrapper:
         if self._use_ppo_history:
             self._update_ppo_history(self.last_obs["policy"])
             ppo_action = self.last_action
-            if any_reset.any():
+            if has_reset:
                 ppo_action = self.last_action.clone()
                 ppo_action[any_reset] = 0.0
             self._update_ppo_past_actions(ppo_action)
@@ -942,13 +942,14 @@ class RFSWrapper:
         # resets, but this is the standard frame-skip approximation and far better than
         # silently dropping completed episodes from ep_rew_mean.
         log_done = any_reset | terminated | truncated
-        if log_done.any():
+        if has_reset or bool(log_done.any()):
             if not isinstance(info, list):
                 info = [{} for _ in range(self.num_envs)]
-            for i in range(self.num_envs):
-                if log_done[i]:
-                    info[i]["episode"] = {"r": self._ep_rewards[i].item(), "l": 0}
-                    self._ep_rewards[i] = 0.0
+            done_idx = log_done.nonzero(as_tuple=True)[0]
+            done_rewards = self._ep_rewards[done_idx].cpu().tolist()  # one transfer, not one .item() per env
+            for i, r in zip(done_idx.cpu().tolist(), done_rewards):
+                info[i]["episode"] = {"r": r, "l": 0}
+            self._ep_rewards[done_idx] = 0.0
 
         # Ensure termination flags align with any mid-chunk resets.
         terminated = any_reset

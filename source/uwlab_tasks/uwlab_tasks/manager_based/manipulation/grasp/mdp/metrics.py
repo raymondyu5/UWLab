@@ -57,6 +57,19 @@ class EnvMetrics:
             raise RuntimeError("EnvMetrics env reference is no longer valid.")
         return env
 
+    def get_metrics_tensors(self, env: Any | None = None) -> dict[str, torch.Tensor]:
+        """Like `get_metrics` but returns boolean tensors on the env device (no GPU->CPU sync)."""
+        if env is None:
+            env = self._get_env()
+        out: dict[str, torch.Tensor] = {}
+        for name, spec in self._specs.items():
+            t = spec.fn(env)
+            if not isinstance(t, torch.Tensor):
+                raise TypeError(f"Metric {name!r} must return a torch.Tensor, got {type(t)}")
+            t = t.detach().reshape(-1)
+            out[name] = t if t.dtype == torch.bool else (t != 0 if t.dtype in (torch.int32, torch.int64, torch.uint8) else t > 0.5)
+        return out
+
     def get_metrics(self, env: Any | None = None) -> dict[str, np.ndarray]:
         """Compute all metrics and return them as NumPy arrays on CPU."""
         if env is None:

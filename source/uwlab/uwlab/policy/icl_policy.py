@@ -12,7 +12,7 @@ import torch.nn as nn
 
 class ICLPolicy(nn.Module):
     def __init__(self, s_dim: int, a_dim: int, y_dim, k: int, n_ctx_steps: int,
-                 d_model: int = 128, n_heads: int = 4, n_ctx_layers: int = 2, n_dec_layers: int = 2, use_pcd: bool = False):
+                 d_model: int = 128, n_heads: int = 4, n_ctx_layers: int = 2, n_dec_layers: int = 2, use_pcd: bool = False, f_dim: int = 0):
         """k: max number of context episodes; n_ctx_steps: context tokens (steps) per episode. y_dim: int (one vector feedback token per episode)
         or (L, D + 1): L frozen-LM feature vectors of size D per episode (language feedback), with the attention mask as the last channel."""
         super().__init__()
@@ -24,7 +24,11 @@ class ICLPolicy(nn.Module):
         for name, n in (("s", s_dim), ("a", a_dim), ("y", y_dim)):
             self.register_buffer(f"{name}_mean", torch.zeros(n))
             self.register_buffer(f"{name}_std", torch.ones(n))
-        self.step_in = nn.Linear(s_dim + a_dim, d)
+        self.f_dim = f_dim  # dense per-step feedback appended to every context step token: (B, k, Tc, S + A + f_dim), standardised with fixed f_mean / f_std
+        if f_dim:
+            self.register_buffer("f_mean", torch.zeros(f_dim))
+            self.register_buffer("f_std", torch.ones(f_dim))
+        self.step_in = nn.Linear(s_dim + a_dim + f_dim, d)
         self.y_in = nn.Linear(y_dim - 1 if self.lm else y_dim, d)
         self.y_ln = nn.LayerNorm(y_dim - 1) if self.lm else None  # frozen LM features are not standardised; LayerNorm instead
         self.word_pos = nn.Embedding(y_shape[0], d) if self.lm else None
@@ -61,9 +65,11 @@ class ICLPolicy(nn.Module):
         B, k, Tc, _ = ctx_steps.shape
         dev = ctx_steps.device
         s = (ctx_steps[..., : self.s_dim] - self.s_mean) / self.s_std
-        a = (ctx_steps[..., self.s_dim:] - self.a_mean) / self.a_std
+        a = (ctx_steps[..., self.s_dim:self.s_dim + self.a_dim] - self.a_mean) / self.a_std
         ep = self.ep_emb(torch.arange(k, device=dev))[None, :, None]  # (1,k,1,d)
         pos = self.pos_emb(torch.arange(Tc, device=dev))[None, None]  # (1,1,Tc,d)
+        if self.f_dim:
+            a = torch.cat([a, (ctx_steps[..., self.s_dim + self.a_dim:] - self.f_mean) / self.f_std], -1)
         step_tok = self.step_in(torch.cat([s, a], -1)) + ep + pos + self.type_emb.weight[1]
         if self.lm:  # (B,k,L,D+1) -> L feedback tokens per episode; padded word pieces are masked
             f = ctx_y.float()
