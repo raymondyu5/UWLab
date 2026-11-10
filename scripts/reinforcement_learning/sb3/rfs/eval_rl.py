@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from isaaclab.app import AppLauncher
+from uwlab.utils.paths import setup_third_party_paths
 
 parser = argparse.ArgumentParser(description="Evaluate a trained RFS PPO checkpoint.")
 
@@ -45,13 +46,11 @@ AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
 sys.argv = [sys.argv[0]] + hydra_args
 
+# Sibling modules (wrapper, eval_callback, ...) are imported by bare name.
 _RFS_DIR = os.path.dirname(os.path.abspath(__file__))
-_SB3_DIR = os.path.dirname(_RFS_DIR)
-_UWLAB_DIR = os.path.abspath(os.path.join(_RFS_DIR, "../../../../"))
-_PIP_PACKAGES = os.path.join(_UWLAB_DIR, "third_party", "pip_packages")
-for _p in [_RFS_DIR, _SB3_DIR, _PIP_PACKAGES]:
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+if _RFS_DIR not in sys.path:
+    sys.path.insert(0, _RFS_DIR)
+setup_third_party_paths()
 
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
