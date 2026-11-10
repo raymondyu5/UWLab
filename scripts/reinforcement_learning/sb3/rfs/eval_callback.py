@@ -68,8 +68,10 @@ class RFSEvalCallback(BaseCallback):
         record_scatter: bool = True,
         record_debug_plots: bool = False,
         verbose: int = 0,
+        eval_at_start: bool = True,
     ):
         super().__init__(verbose=verbose)
+        self.eval_at_start = eval_at_start
         self.rfs_env = rfs_env
         self.spawn_cfg = spawn_cfg
 
@@ -106,7 +108,8 @@ class RFSEvalCallback(BaseCallback):
         return max(1, (max_ep - ep_buf) // self.rfs_env.residual_step)
 
     def _on_training_start(self) -> None:
-        self._run_eval()
+        if self.eval_at_start:
+            self._run_eval()
 
     def _on_rollout_end(self) -> None:
         self._rollout_count += 1

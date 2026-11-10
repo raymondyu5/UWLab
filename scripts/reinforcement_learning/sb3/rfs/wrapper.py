@@ -85,6 +85,7 @@ class RFSWrapper:
         ppo_history: bool = False,
         cfm_autocast: bool = False,
         fast_substeps: bool = False,
+        skip_intermediate_obs: bool = False,
     ):
         self.env = env
         self.unwrapped = env.unwrapped
@@ -93,6 +94,12 @@ class RFSWrapper:
             from uwlab_tasks.manager_based.manipulation.grasp.mdp.fast_step import enable_fast_substeps
 
             print(f"[RFSWrapper] fast_substeps: {enable_fast_substeps(env)}")
+        self._skip_intermediate_obs = skip_intermediate_obs
+        if skip_intermediate_obs:  # opt-in: only the last env step of a PPO step needs its observation computed
+            from uwlab_tasks.manager_based.manipulation.grasp.mdp.fast_step import enable_skippable_obs
+
+            enable_skippable_obs(env)
+            print("[RFSWrapper] skip_intermediate_obs enabled")
         self.num_envs = env.unwrapped.num_envs
         self.residual_step = residual_step
         self.clip_actions = clip_actions
@@ -259,6 +266,7 @@ class RFSWrapper:
             ppo_history=rfs_cfg.get("ppo_history", False),
             cfm_autocast=rfs_cfg.get("cfm_autocast", False),
             fast_substeps=rfs_cfg.get("fast_substeps", False),
+            skip_intermediate_obs=rfs_cfg.get("skip_intermediate_obs", False),
             **kwargs,
         )
 
@@ -750,6 +758,8 @@ class RFSWrapper:
                     metrics_seen[k] |= v
 
             self.last_action = action.detach()
+            if self._skip_intermediate_obs:
+                self.unwrapped._skip_obs_compute = substep < self.residual_step - 1
             obs, step_rewards, terminated, truncated, info = self.env.step(action)
             if self._collect_substep_frames:
                 self.last_substep_frames.append(self.env.render())
@@ -757,6 +767,8 @@ class RFSWrapper:
             discount *= self.gamma
             self.last_obs = obs
             any_reset |= terminated | truncated
+        if self._skip_intermediate_obs:
+            self.unwrapped._skip_obs_compute = False
         if profiling:
             e_physics_end = self._evt()
             mem_physics_peak = torch.cuda.max_memory_allocated() * _mb

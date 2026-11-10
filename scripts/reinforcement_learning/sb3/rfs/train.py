@@ -60,6 +60,10 @@ parser.add_argument("--cfm_autocast", action="store_true", default=False,
                     help="Override rfs.cfm_autocast: bf16 autocast for CFM inference (~25%% faster CFM).")
 parser.add_argument("--fast_substeps", action="store_true", default=False,
                     help="Override rfs.fast_substeps: skip redundant per-substep sensor/actuator work (see grasp/mdp/fast_step.py).")
+parser.add_argument("--skip_intermediate_obs", action="store_true", default=False,
+                    help="Override rfs.skip_intermediate_obs: compute obs (incl. point cloud) only on the last env step of a PPO step.")
+parser.add_argument("--no_eval_at_start", action="store_true", default=False,
+                    help="Skip the eval round at training start (useful for profiling).")
 parser.add_argument("--no_eval_video", action="store_true", default=False)
 parser.add_argument("--eval_plots", action="store_true", default=False,
                     help="Legacy alias for --eval_debug_plots.")
@@ -204,7 +208,7 @@ def main():
     cfg = _load_cfg(args_cli.cfg)
     ppo_cfg = cfg["ppo"]
     rfs_cfg = cfg["rfs"]
-    for flag in ("cfm_autocast", "fast_substeps"):
+    for flag in ("cfm_autocast", "fast_substeps", "skip_intermediate_obs"):
         if getattr(args_cli, flag):
             rfs_cfg[flag] = True
     eval_cfg = cfg["eval"]
@@ -394,6 +398,7 @@ def main():
         record_scatter=True,
         record_debug_plots=(args_cli.eval_debug_plots or args_cli.eval_plots),
         verbose=1,
+        eval_at_start=not args_cli.no_eval_at_start,
     )
     reward_term_cb = WandbRewardTermCallback(env)
     noise_pred_cb = WandbNoisePredCallback(rfs_env)

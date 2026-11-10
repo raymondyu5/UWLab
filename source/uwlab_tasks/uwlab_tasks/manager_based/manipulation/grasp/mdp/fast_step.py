@@ -68,3 +68,29 @@ def enable_fast_substeps(env, contact_sensors: bool = True, robot_write: bool = 
             patched["robot_write"] = True
 
     return patched
+
+
+def enable_skippable_obs(env) -> None:
+    """Let a caller skip the observation computation of intermediate env steps.
+
+    ``RFSWrapper`` runs ``residual_step`` env steps per PPO step but only consumes the observation after the last one
+    (policy obs, point cloud, resets). Set ``env.unwrapped._skip_obs_compute = True`` before an env.step to have
+    ``observation_manager.compute`` return the previously computed observation instead of recomputing it (the point
+    cloud alone costs ~2.4 ms/step). Only valid when no observation term keeps per-call state (history buffers,
+    delays) -- true for the grasp tasks. Changes the torch RNG stream (point-cloud sampling), so runs are
+    statistically, not bitwise, equivalent.
+    """
+    u = env.unwrapped
+    u._skip_obs_compute = False
+    om = u.observation_manager
+    orig_compute = om.compute
+    cache = {}
+
+    def compute(*a, **k):
+        if u._skip_obs_compute and "obs" in cache:
+            return cache["obs"]
+        out = orig_compute(*a, **k)
+        cache["obs"] = out
+        return out
+
+    om.compute = compute
