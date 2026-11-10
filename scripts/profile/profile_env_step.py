@@ -18,6 +18,8 @@ parser.add_argument("--task", required=True)
 parser.add_argument("--num_envs", type=int, default=512)
 parser.add_argument("--warmup", type=int, default=20)
 parser.add_argument("--steps", type=int, default=60)
+parser.add_argument("--fast_substeps", action="store_true", help="enable grasp.mdp.fast_step.enable_fast_substeps")
+parser.add_argument("--check_steps", type=int, default=100, help="deterministic rollout length for the behavior checksum")
 AppLauncher.add_app_launcher_args(parser)
 args = parser.parse_args()
 args.headless = True
@@ -32,8 +34,14 @@ import uwlab_tasks  # noqa: F401
 
 env_cfg = parse_env_cfg(args.task, device="cuda:0", num_envs=args.num_envs)
 env_cfg.run_mode = "rl_mode"
+env_cfg.seed = 0
+torch.manual_seed(0)
 env = gym.make(args.task, cfg=env_cfg)
 u = env.unwrapped
+if args.fast_substeps:
+    from uwlab_tasks.manager_based.manipulation.grasp.mdp.fast_step import enable_fast_substeps
+
+    print("[ENVPROFILE] fast_substeps patched:", enable_fast_substeps(env), flush=True)
 env.reset()
 action = torch.zeros(u.num_envs, u.action_manager.total_action_dim, device=u.device)
 if hasattr(u.cfg, "warmup_action"):
@@ -88,10 +96,32 @@ for _ in range(args.steps):
     env.step(action)
 torch.cuda.synchronize()
 total = (time.perf_counter() - t0) * 1e3 / args.steps
+acc_snapshot = dict(acc)  # the checksum rollout below also runs through the timers
+# Behavior checksum: deterministic noisy-action rollout; compare between runs with/without --fast_substeps.
+gen = torch.Generator(device=u.device).manual_seed(123)
+rew_sum = torch.zeros((), device=u.device, dtype=torch.float64)
+force_sum = torch.zeros((), device=u.device, dtype=torch.float64)
+n_resets = 0
+from isaaclab.sensors import ContactSensor
+
+sensors = [s for s in u.scene.sensors.values() if isinstance(s, ContactSensor)]
+for _ in range(args.check_steps):
+    a = action + 0.05 * torch.randn(action.shape, device=u.device, generator=gen)
+    _, r, term, trunc, _ = env.step(a)
+    rew_sum += r.double().sum()
+    n_resets += int((term | trunc).sum())
+    for s in sensors:
+        force_sum += s._data.net_forces_w.double().abs().sum()
+robot = u.scene["robot"]
+print(
+    f"[ENVCHECK] fast={args.fast_substeps} steps={args.check_steps} reward_sum={rew_sum.item():.6f} "
+    f"force_sum={force_sum.item():.6f} resets={n_resets} joint_pos_sum={robot.data.joint_pos.double().sum().item():.6f}",
+    flush=True,
+)
 print(f"[ENVPROFILE] task={args.task} num_envs={args.num_envs} decimation={u.cfg.decimation} steps={args.steps}", flush=True)
 print(f"[ENVPROFILE] total wall per env.step: {total:.2f} ms (incl. timer syncs)", flush=True)
 covered = 0.0
-for k, v in sorted(acc.items(), key=lambda kv: -kv[1]):
+for k, v in sorted(acc_snapshot.items(), key=lambda kv: -kv[1]):
     print(f"[ENVPROFILE]   {k:40s} {v / args.steps:8.2f} ms", flush=True)
     if k != "scene.update" or True:
         covered += v / args.steps
