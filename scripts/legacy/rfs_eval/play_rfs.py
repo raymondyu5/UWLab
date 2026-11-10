@@ -8,7 +8,7 @@ Flow (per step):
   4. Base action sent to env
 
 Usage (inside container):
-    ./uwlab.sh -p scripts/reinforcement_learning/sb3/rfs/play_rfs.py \\
+    ./uwlab.sh -p scripts/legacy/rfs_eval/play_rfs.py \\
         --task UW-FrankaLeap-PourBottle-IkRel-v0 \\
         --diffusion_path logs/bc_cfm_pcd_bourbon_0312 \\
         --checkpoint logs/rfs/PourBottle_0314_1609/model_000300.zip \\
@@ -48,7 +48,7 @@ if args_cli.record_video:
     args_cli.enable_cameras = True
 
 # Sibling modules (wrapper, eval_callback, ...) are imported by bare name.
-_RFS_DIR = os.path.dirname(os.path.abspath(__file__))
+_RFS_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../reinforcement_learning/sb3/rfs"))
 if _RFS_DIR not in sys.path:
     sys.path.insert(0, _RFS_DIR)
 setup_third_party_paths()

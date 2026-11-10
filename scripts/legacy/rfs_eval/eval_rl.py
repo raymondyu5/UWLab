@@ -5,7 +5,7 @@ Loads the checkpoint, runs one eval round via RFSEvalCallback, and exits.
 No training occurs. Supports multiple envs for fast evaluation.
 
 Usage (inside container):
-    ./uwlab.sh -p scripts/reinforcement_learning/sb3/rfs/eval_rl.py \\
+    ./uwlab.sh -p scripts/legacy/rfs_eval/eval_rl.py \\
         --task UW-FrankaLeap-PourBottle-JointAbs-v0 \\
         --num_envs 16 \\
         --diffusion_path /path/to/diffusion_ckpt \\
@@ -47,7 +47,7 @@ args_cli, hydra_args = parser.parse_known_args()
 sys.argv = [sys.argv[0]] + hydra_args
 
 # Sibling modules (wrapper, eval_callback, ...) are imported by bare name.
-_RFS_DIR = os.path.dirname(os.path.abspath(__file__))
+_RFS_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../reinforcement_learning/sb3/rfs"))
 if _RFS_DIR not in sys.path:
     sys.path.insert(0, _RFS_DIR)
 setup_third_party_paths()
