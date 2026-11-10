@@ -27,7 +27,10 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from cfm_loader import LPFilter, _load_cfm_checkpoint  # noqa: F401  (re-exported for callers)
+try:  # imported as a package or as a bare module (rfs/ on sys.path)
+    from .cfm_loader import LPFilter, _load_cfm_checkpoint  # noqa: F401  (re-exported for callers)
+except ImportError:
+    from cfm_loader import LPFilter, _load_cfm_checkpoint  # noqa: F401
 from uwlab.eval.bc_obs_formatter import BCObsFormatter
 
 

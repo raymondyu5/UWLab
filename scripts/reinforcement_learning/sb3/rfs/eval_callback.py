@@ -16,7 +16,10 @@ from stable_baselines3.common.callbacks import BaseCallback
 
 from uwlab.eval.eval_logger import EvalLogger
 from uwlab.eval.spawn import SpawnCfg
-from eval_plots import _plot_debug_poses, _plot_debug_rewards
+try:  # imported as a package (scripts.reinforcement_learning.sb3.rfs) or as a bare module (rfs/ on sys.path)
+    from .eval_plots import _plot_debug_poses, _plot_debug_rewards
+except ImportError:
+    from eval_plots import _plot_debug_poses, _plot_debug_rewards
 from uwlab_tasks.manager_based.manipulation.grasp.config.franka_leap.tasks.rewards.pour_rewards import compute_tip_pos
 
 
