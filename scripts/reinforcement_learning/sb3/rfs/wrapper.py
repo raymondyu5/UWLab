@@ -68,10 +68,15 @@ class RFSWrapper:
         gamma: float = 0.99,
         ppo_history: bool = False,
         cfm_autocast: bool = False,
+        fast_substeps: bool = False,
     ):
         self.env = env
         self.unwrapped = env.unwrapped
         self.device = env.unwrapped.device
+        if fast_substeps:  # opt-in: skip redundant per-substep sensor/actuator work (see grasp/mdp/fast_step.py)
+            from uwlab_tasks.manager_based.manipulation.grasp.mdp.fast_step import enable_fast_substeps
+
+            print(f"[RFSWrapper] fast_substeps: {enable_fast_substeps(env)}")
         self.num_envs = env.unwrapped.num_envs
         self.residual_step = residual_step
         self.clip_actions = clip_actions

@@ -288,6 +288,7 @@ def main():
         gamma=ppo_cfg["gamma"],
         ppo_history=rfs_cfg.get("ppo_history", False),
         cfm_autocast=rfs_cfg.get("cfm_autocast", False),
+        fast_substeps=rfs_cfg.get("fast_substeps", False),
     )
     rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
     if args_cli.profile_interval > 0:
