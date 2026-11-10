@@ -1,0 +1,16 @@
+#!/bin/bash
+# Same-node A/B of PPO step time: baseline cfg vs fast_substeps+bf16 cfg (profile_interval 20, 300 s each).
+# Submit: scripts/cluster/submit.sh scripts/cluster/ab_speed.sbatch
+#SBATCH --job-name=ab_speed
+#SBATCH --account=weirdlab
+#SBATCH --partition=gpu-l40
+#SBATCH --gres=gpu:l40:1
+#SBATCH -c 8
+#SBATCH --mem=64G
+#SBATCH --time=00:35:00
+#SBATCH --output=/mmfs1/gscratch/weirdlab/will/UWLab/logs/slurm/%x-%j.out
+cd /mmfs1/gscratch/weirdlab/will/UWLab
+for CFG in arm_rfs_joint_cfg arm_rfs_joint_cfg_fast_bf16 arm_rfs_joint_cfg; do
+  echo "=== AB $CFG ==="
+  bash scripts/cluster/run_in_container.sh "timeout 330 ./uwlab.sh -p scripts/reinforcement_learning/sb3/rfs/train.py --task UW-FrankaLeap-GraspCube-JointAbs-v0 --num_envs 512 --diffusion_path logs/base/bc_cfm_pcd_cube_base70_retry40_0508_absjoint_h16_hist4_extnoise_fast --cfg configs/rl/$CFG.yaml --asymmetric_ac --profile_interval 20 --no_eval_video --eval_interval 100000000 --headless"
+done
