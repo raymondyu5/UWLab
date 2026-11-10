@@ -121,7 +121,7 @@ from isaaclab_tasks.utils.parse_cfg import parse_env_cfg
 
 import uwlab_tasks  # noqa: F401
 
-from wrapper import RFSWrapper
+from wrapper import RFSWrapper, parse_dims as _parse_dims
 from gpu_vec_env import GpuSb3VecEnvWrapper
 from eval_callback import RFSEvalCallback
 from callbacks import WandbNoisePredCallback, WandbRewardTermCallback, WandbOutputFormat
@@ -149,18 +149,6 @@ if args_cli.distributed:
 
 
 _ACT_FNS = {"elu": nn.ELU, "tanh": nn.Tanh, "relu": nn.ReLU}
-
-
-def _parse_dims(s: str):
-    if s is None:
-        return None
-    s = s.strip()
-    if not s:
-        return None
-    parts = s.split(":")
-    if len(parts) != 2:
-        raise ValueError(f"Expected 'start:end', got: {s!r}")
-    return (int(parts[0]), int(parts[1]))
 
 
 def _load_cfg(path: str) -> dict:
@@ -272,23 +260,15 @@ def main():
             "fps": control_hz
         })
 
-    rfs_env = RFSWrapper(
+    rfs_env = RFSWrapper.from_cfg(
         env,
         diffusion_path=args_cli.diffusion_path,
-        residual_step=rfs_cfg["residual_step"],
+        rfs_cfg=rfs_cfg,
+        gamma=ppo_cfg["gamma"],
         noise_dims=noise_dims,
         residual_dims=residual_dims,
-        residual_scale=rfs_cfg["residual_scale"],
-        clip_actions=rfs_cfg["clip_actions"],
-        finger_smooth_alpha=rfs_cfg["finger_smooth_alpha"],
-        finger_start_dim=rfs_cfg.get("finger_start_dim", 6),
-        num_warmup_steps=rfs_cfg.get("num_warmup_steps", 0),
         asymmetric_ac=args_cli.asymmetric_ac,
         symmetric_pcd=args_cli.symmetric_pcd,
-        gamma=ppo_cfg["gamma"],
-        ppo_history=rfs_cfg.get("ppo_history", False),
-        cfm_autocast=rfs_cfg.get("cfm_autocast", False),
-        fast_substeps=rfs_cfg.get("fast_substeps", False),
     )
     rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
     if args_cli.profile_interval > 0:

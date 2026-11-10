@@ -116,19 +116,7 @@ if _RFS_DIR not in sys.path:
     sys.path.insert(0, _RFS_DIR)
 
 from asymmetric_policy import AsymmetricActorCriticPolicy, resolve_asymmetric_ac
-from wrapper import RFSWrapper
-
-
-def _parse_dims(s: str | None):
-    if s is None:
-        return None
-    s = str(s).strip()
-    if not s:
-        return None
-    parts = s.split(":")
-    if len(parts) != 2:
-        raise ValueError(f"Expected 'start:end', got: {s!r}")
-    return (int(parts[0]), int(parts[1]))
+from wrapper import RFSWrapper, parse_dims as _parse_dims
 
 
 def _load_yaml(path: str) -> dict:
@@ -210,22 +198,14 @@ def main():
 
     asymmetric_ac = resolve_asymmetric_ac(args_cli.asymmetric_ac, rfs_cfg, args_cli.rfs_checkpoint)
 
-    rfs_env = RFSWrapper(
+    rfs_env = RFSWrapper.from_cfg(
         env,
         diffusion_path=diffusion_path,
-        residual_step=rfs_cfg["residual_step"],
+        rfs_cfg=rfs_cfg,
+        gamma=ppo_cfg["gamma"],
         noise_dims=noise_dims,
         residual_dims=residual_dims,
-        residual_scale=rfs_cfg["residual_scale"],
-        clip_actions=rfs_cfg["clip_actions"],
-        finger_smooth_alpha=rfs_cfg["finger_smooth_alpha"],
-        finger_start_dim=rfs_cfg.get("finger_start_dim", 6),
-        num_warmup_steps=rfs_cfg.get("num_warmup_steps", 0),
         asymmetric_ac=asymmetric_ac,
-        gamma=float(ppo_cfg["gamma"]),
-        ppo_history=rfs_cfg.get("ppo_history", False),
-        cfm_autocast=rfs_cfg.get("cfm_autocast", False),
-        fast_substeps=rfs_cfg.get("fast_substeps", False),
     )
 
     sb3_env = Sb3VecEnvWrapper(rfs_env)

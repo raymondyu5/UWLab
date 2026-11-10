@@ -69,7 +69,7 @@ from isaaclab_tasks.utils.parse_cfg import parse_env_cfg
 
 import uwlab_tasks  # noqa: F401
 
-from wrapper import RFSWrapper
+from wrapper import RFSWrapper, parse_dims as _parse_dims
 from asymmetric_policy import AsymmetricActorCriticPolicy, resolve_asymmetric_ac
 from uwlab.eval.eval_logger import EvalLogger
 from uwlab.eval.spawn import load_spawn_cfg, SpawnCfg
@@ -78,14 +78,6 @@ from uwlab.eval.spawn import load_spawn_cfg, SpawnCfg
 def _load_cfg(path: str) -> dict:
     with open(path) as f:
         return yaml.safe_load(f)
-
-
-def _parse_dims(s: str):
-    s = s.strip()
-    if not s:
-        return None
-    start, _, end = s.partition(":")
-    return (int(start), int(end))
 
 
 def _to_numpy(obs_dict: dict) -> dict:
@@ -117,16 +109,13 @@ def main():
 
     asymmetric_ac = resolve_asymmetric_ac(args_cli.asymmetric_ac, rfs_cfg, args_cli.checkpoint)
 
-    rfs_env = RFSWrapper(
+    rfs_env = RFSWrapper.from_cfg(
         env,
         diffusion_path=args_cli.diffusion_path,
-        residual_step=rfs_cfg["residual_step"],
+        rfs_cfg=rfs_cfg,
+        gamma=0.99,
         noise_dims=noise_dims,
         residual_dims=residual_dims,
-        residual_scale=rfs_cfg["residual_scale"],
-        clip_actions=rfs_cfg["clip_actions"],
-        finger_smooth_alpha=rfs_cfg["finger_smooth_alpha"],
-        num_warmup_steps=rfs_cfg.get("num_warmup_steps", 0),
         asymmetric_ac=asymmetric_ac,
         symmetric_pcd=args_cli.symmetric_pcd,
     )

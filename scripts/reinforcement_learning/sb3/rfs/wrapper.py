@@ -34,6 +34,19 @@ except ImportError:
 from uwlab.eval.bc_obs_formatter import BCObsFormatter
 
 
+def parse_dims(s):
+    """'start:end' -> (start, end); None/empty -> None; an existing tuple passes through."""
+    if s is None or isinstance(s, (tuple, list)):
+        return tuple(s) if s is not None else None
+    s = str(s).strip()
+    if not s:
+        return None
+    parts = s.split(":")
+    if len(parts) != 2:
+        raise ValueError(f"Expected 'start:end', got: {s!r}")
+    return (int(parts[0]), int(parts[1]))
+
+
 class RFSWrapper:
     """
     Wraps a ManagerBasedRLEnv for noise-space RL with a frozen CFMPCDPolicy base.
@@ -226,6 +239,28 @@ class RFSWrapper:
         self._pcd_terms: list = []  # CachedSamplePC instances, set by train.py when profiling
 
     _SKIP_PPO_KEYS = {"seg_pc", "rgb"}
+
+    @classmethod
+    def from_cfg(cls, env, diffusion_path: str, rfs_cfg: dict, gamma: float, noise_dims=None, residual_dims=None, **kwargs):
+        """Build from the ``rfs:`` section of an RFS yaml. ``noise_dims``/``residual_dims`` ('start:end' or tuple)
+        override the yaml; extra kwargs (asymmetric_ac, symmetric_pcd, ...) go straight to the constructor."""
+        return cls(
+            env,
+            diffusion_path=diffusion_path,
+            residual_step=rfs_cfg["residual_step"],
+            noise_dims=parse_dims(noise_dims if noise_dims is not None else rfs_cfg.get("noise_dims")),
+            residual_dims=parse_dims(residual_dims if residual_dims is not None else rfs_cfg.get("residual_dims")),
+            residual_scale=rfs_cfg["residual_scale"],
+            clip_actions=rfs_cfg["clip_actions"],
+            finger_smooth_alpha=rfs_cfg["finger_smooth_alpha"],
+            finger_start_dim=rfs_cfg.get("finger_start_dim", 6),
+            num_warmup_steps=rfs_cfg.get("num_warmup_steps", 0),
+            gamma=float(gamma),
+            ppo_history=rfs_cfg.get("ppo_history", False),
+            cfm_autocast=rfs_cfg.get("cfm_autocast", False),
+            fast_substeps=rfs_cfg.get("fast_substeps", False),
+            **kwargs,
+        )
 
     @property
     def _needs_pcd_embedding(self) -> bool:
