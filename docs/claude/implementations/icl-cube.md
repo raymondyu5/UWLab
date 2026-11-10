@@ -17,3 +17,7 @@ Setup
 - DAgger: iteration 0 and 25% of later student slots are driven by an expert told the default cube position (cube points within 6 cm of the cube centre are shifted to the default
   position in its point cloud) so contexts contain realistic failures. k student episodes (h = 0..k-1) + 1 expert episode per task; expert episode is paired with every context size.
 - Eval: fixed fresh cube positions (separate RNG from env resets), student only, k+1 episodes (h = 0..k). References: expert with the true cube, expert told the default position.
+
+Checkerboard train/test split (2026-11-02, see experiments/2026-11-02-icl-cube-checkerboard-split.md)
+- `--checker --checker_cells C --checker_margin m` trains on white squares of a CxC board over the cube_range square and evaluates id (white) and ood (black) on `--eval_tasks` fixed tasks each; metrics.jsonl rows have `eval_id` / `eval_ood`.
+- `--bc_pcd`: expert-only BC with the clean initial point cloud (no cube xyz, no feedback); `--bc_full_info`: expert-only BC with the cube xyz appended to the state.
