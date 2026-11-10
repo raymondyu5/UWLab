@@ -224,6 +224,7 @@ def main():
         asymmetric_ac=asymmetric_ac,
         gamma=float(ppo_cfg["gamma"]),
         ppo_history=rfs_cfg.get("ppo_history", False),
+        cfm_autocast=rfs_cfg.get("cfm_autocast", False),
     )
 
     sb3_env = Sb3VecEnvWrapper(rfs_env)

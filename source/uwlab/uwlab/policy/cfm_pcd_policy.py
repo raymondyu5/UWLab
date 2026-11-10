@@ -106,8 +106,6 @@ class CFMPCDPolicy(BaseImagePolicy):
         self.n_obs_steps = n_obs_steps
         self.num_inference_steps = num_inference_steps
         self.autocast_bf16 = False
-        self.use_cuda_graph = False
-        self._graphs = {}
         self.use_action_history = use_action_history
 
     def _encode_obs(self, nobs: dict, batch_size: int) -> torch.Tensor:
@@ -150,42 +148,6 @@ class CFMPCDPolicy(BaseImagePolicy):
         return F.mse_loss(pred, ut)
 
     @torch.no_grad()
-    def _integrate(self, trajectory: torch.Tensor, global_cond: torch.Tensor) -> torch.Tensor:
-        """RK2 integration of the flow field. Opt-in: `autocast_bf16` (bf16 UNet), `use_cuda_graph` (replay a
-        captured graph per batch size; removes kernel-launch overhead). Defaults keep eager fp32 behavior."""
-        def run(traj, cond):
-            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.autocast_bf16, cache_enabled=False):
-                return _rk2(self.model, self.num_inference_steps, traj, local_cond=None, global_cond=cond)
-
-        if not self.use_cuda_graph:
-            return run(trajectory, global_cond)
-
-        key = (tuple(trajectory.shape), tuple(global_cond.shape))
-        entry = self._graphs.get(key)
-        if entry is None:
-            s_traj, s_cond = trajectory.clone(), global_cond.clone()
-            side = torch.cuda.Stream()
-            side.wait_stream(torch.cuda.current_stream())
-            with torch.cuda.stream(side):
-                for _ in range(3):  # warmup (cudnn autotune / lazy init) before capture
-                    run(s_traj, s_cond)
-            torch.cuda.current_stream().wait_stream(side)
-            graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph):
-                s_out = run(s_traj, s_cond)
-            eager = run(trajectory, global_cond)
-            s_traj.copy_(trajectory)
-            s_cond.copy_(global_cond)
-            graph.replay()
-            print(f"[CFMPCDPolicy] captured CUDA graph for {key}; max|graph-eager|="
-                  f"{(s_out - eager).abs().max().item():.3e}")
-            entry = self._graphs[key] = (graph, s_traj, s_cond, s_out)
-        graph, s_traj, s_cond, s_out = entry
-        s_traj.copy_(trajectory)
-        s_cond.copy_(global_cond)
-        graph.replay()
-        return s_out.clone()
-
     def predict_action(self, obs_dict: Dict[str, torch.Tensor], noise=None, do_profile=False) -> Dict[str, torch.Tensor]:
         nobs = self.normalizer.normalize(obs_dict)
 
@@ -206,7 +168,15 @@ class CFMPCDPolicy(BaseImagePolicy):
                 dtype=self.dtype,
             )
 
-        trajectory = self._integrate(trajectory, global_cond)
+        # Opt-in bf16 autocast for the flow-field UNet (set `autocast_bf16 = True`); default keeps fp32 numerics.
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.autocast_bf16):
+            trajectory = _rk2(
+                self.model,
+                self.num_inference_steps,
+                trajectory,
+                local_cond=None,
+                global_cond=global_cond,
+            )
         trajectory = trajectory.to(self.dtype)
 
         if do_profile:

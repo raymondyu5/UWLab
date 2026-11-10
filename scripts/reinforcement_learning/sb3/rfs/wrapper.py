@@ -248,6 +248,7 @@ class RFSWrapper:
         symmetric_pcd: bool = False,
         gamma: float = 0.99,
         ppo_history: bool = False,
+        cfm_autocast: bool = False,
     ):
         self.env = env
         self.unwrapped = env.unwrapped
@@ -301,6 +302,7 @@ class RFSWrapper:
 
         self.policy, metadata = _load_cfm_checkpoint(diffusion_path, self.device)
         self.policy.model = torch.compile(self.policy.model)
+        self.policy.autocast_bf16 = cfm_autocast  # opt-in bf16 CFM inference (rfs.cfm_autocast)
         self.policy_horizon = self.policy.horizon
         self.cfm_action_dim = self.policy.action_dim
 

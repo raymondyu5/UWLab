@@ -208,54 +208,6 @@ def _enable_pcd_timing(env, rfs_env):
     rfs_env._pcd_terms = pcd_terms
 
 
-def _instrument_env_phases(env, interval):
-    """Profile mode: time each ManagerBasedRLEnv phase (sync-bracketed) and print averages per env.step."""
-    import time
-    u = env.unwrapped
-    acc, count = {}, [0]
-
-    def wrap(obj, name, label):
-        fn = getattr(obj, name)
-
-        def timed(*a, **k):
-            torch.cuda.synchronize()
-            t0 = time.perf_counter()
-            out = fn(*a, **k)
-            torch.cuda.synchronize()
-            acc[label] = acc.get(label, 0.0) + (time.perf_counter() - t0) * 1e3
-            return out
-
-        setattr(obj, name, timed)
-
-    for obj, name, label in [
-        (u.sim, "step", "sim.step"),
-        (u.scene, "update", "scene.update"),
-        (u.observation_manager, "compute", "obs.compute"),
-        (u.reward_manager, "compute", "reward.compute"),
-        (u.termination_manager, "compute", "termination.compute"),
-        (u.action_manager, "process_action", "action.process"),
-        (u.action_manager, "apply_action", "action.apply"),
-        (u, "_reset_idx", "reset_idx"),
-    ]:
-        if hasattr(obj, name):
-            wrap(obj, name, label)
-
-    orig_step = u.step
-
-    def step(*a, **k):
-        out = orig_step(*a, **k)
-        count[0] += 1
-        if count[0] % (interval * 4) == 0:
-            n = count[0]
-            print("[PROFILE] env.step phases (ms per env.step, sync-bracketed): "
-                  + ", ".join(f"{k}={v / n:.2f}" for k, v in sorted(acc.items(), key=lambda kv: -kv[1])))
-            acc.clear()
-            count[0] = 0
-        return out
-
-    u.step = step
-
-
 def main():
     cfg = _load_cfg(args_cli.cfg)
     ppo_cfg = cfg["ppo"]
@@ -335,18 +287,12 @@ def main():
         symmetric_pcd=args_cli.symmetric_pcd,
         gamma=ppo_cfg["gamma"],
         ppo_history=rfs_cfg.get("ppo_history", False),
+        cfm_autocast=rfs_cfg.get("cfm_autocast", False),
     )
-    if rfs_cfg.get("cfm_cuda_graph", False):
-        rfs_env.policy.use_cuda_graph = True
-        print("[INFO] CFM inference via CUDA graph replay")
-    if rfs_cfg.get("cfm_autocast", False):
-        rfs_env.policy.autocast_bf16 = True
-        print("[INFO] CFM inference under bf16 autocast")
     rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
     if args_cli.profile_interval > 0:
         rfs_env.profile_interval = args_cli.profile_interval
         _enable_pcd_timing(env, rfs_env)
-        _instrument_env_phases(env, args_cli.profile_interval)
 
     ckpt_path = getattr(rfs_env, "diffusion_ckpt_path", None)
     ckpt_resolved_path = getattr(rfs_env, "diffusion_ckpt_resolved_path", None)
