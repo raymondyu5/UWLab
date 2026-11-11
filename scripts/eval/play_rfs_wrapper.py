@@ -55,6 +55,7 @@ parser.add_argument(
     help="eval/distill/rl → env parse mode.",
 )
 parser.add_argument("--seed", type=int, default=42)
+parser.add_argument("--cfm_steps", type=int, default=None, help="Override rfs.cfm_num_steps (RK2 integration steps; trained with 5).")
 parser.add_argument("--cfm_autocast", action="store_true", default=False, help="Override rfs.cfm_autocast (bf16 CFM inference).")
 parser.add_argument("--skip_intermediate_obs", action="store_true", default=False, help="Override rfs.skip_intermediate_obs (see grasp/mdp/fast_step.py).")
 parser.add_argument("--no_fast_substeps", action="store_true", default=False, help="Disable fast_substeps (default on).")
@@ -174,6 +175,8 @@ def main():
     rfs_cfg = cfg["rfs"]
     if args_cli.no_fast_substeps:
         rfs_cfg["fast_substeps"] = False
+    if args_cli.cfm_steps is not None:
+        rfs_cfg["cfm_num_steps"] = args_cli.cfm_steps
     for flag in ("cfm_autocast", "fast_substeps", "skip_intermediate_obs"):
         if getattr(args_cli, flag):
             rfs_cfg[flag] = True

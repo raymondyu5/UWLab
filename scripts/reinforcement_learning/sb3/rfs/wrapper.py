@@ -84,6 +84,7 @@ class RFSWrapper:
         gamma: float = 0.99,
         ppo_history: bool = False,
         cfm_autocast: bool = False,
+        cfm_num_steps: Optional[int] = None,
         fast_substeps: bool = True,
         skip_intermediate_obs: bool = False,
     ):
@@ -149,6 +150,8 @@ class RFSWrapper:
 
         self.policy, metadata = _load_cfm_checkpoint(diffusion_path, self.device)
         self.policy.model = torch.compile(self.policy.model)
+        if cfm_num_steps is not None:  # opt-in: fewer RK2 integration steps (changes the policy; needs a quality check)
+            self.policy.num_inference_steps = int(cfm_num_steps)
         self.policy.autocast_bf16 = cfm_autocast  # opt-in bf16 CFM inference (rfs.cfm_autocast)
         self.policy_horizon = self.policy.horizon
         self.cfm_action_dim = self.policy.action_dim
@@ -265,6 +268,7 @@ class RFSWrapper:
             gamma=float(gamma),
             ppo_history=rfs_cfg.get("ppo_history", False),
             cfm_autocast=rfs_cfg.get("cfm_autocast", False),
+            cfm_num_steps=rfs_cfg.get("cfm_num_steps"),
             fast_substeps=rfs_cfg.get("fast_substeps", True),
             skip_intermediate_obs=rfs_cfg.get("skip_intermediate_obs", False),
             **kwargs,
