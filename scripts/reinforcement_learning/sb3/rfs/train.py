@@ -58,6 +58,7 @@ parser.add_argument("--eval_spawn", type=str, default=None,
                     help="Override eval.spawn config name.")
 parser.add_argument("--cfm_autocast", action="store_true", default=False,
                     help="Override rfs.cfm_autocast: bf16 autocast for CFM inference (~25%% faster CFM).")
+parser.add_argument("--no_fast_substeps", action="store_true", default=False, help="Disable fast_substeps (default on).")
 parser.add_argument("--fast_substeps", action="store_true", default=False,
                     help="Override rfs.fast_substeps: skip redundant per-substep sensor/actuator work (see grasp/mdp/fast_step.py).")
 parser.add_argument("--skip_intermediate_obs", action="store_true", default=False,
@@ -208,6 +209,8 @@ def main():
     cfg = _load_cfg(args_cli.cfg)
     ppo_cfg = cfg["ppo"]
     rfs_cfg = cfg["rfs"]
+    if args_cli.no_fast_substeps:
+        rfs_cfg["fast_substeps"] = False
     for flag in ("cfm_autocast", "fast_substeps", "skip_intermediate_obs"):
         if getattr(args_cli, flag):
             rfs_cfg[flag] = True
