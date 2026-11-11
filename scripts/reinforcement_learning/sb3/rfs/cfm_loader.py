@@ -93,6 +93,7 @@ def _load_cfm_checkpoint(diffusion_path: str, device: torch.device):
         obs_keys = list(cfg.dataset.obs_keys)
         image_keys = list(getattr(cfg.dataset, "image_keys", ["seg_pc"]))
         downsample_points = int(getattr(cfg.dataset, "downsample_points", 2048))
+        pnet_cfg = {}  # Format A checkpoint: use PointNet defaults
     else:
         # Format B: flat checkpoint — cfg embedded in checkpoint or from config.yaml.
         state_dict = ckpt["ema_model"]
@@ -133,8 +134,6 @@ def _load_cfm_checkpoint(diffusion_path: str, device: torch.device):
     # legacy hardcoded defaults so old checkpoints continue to load correctly.
     _default_local  = (64, 64, 64, 128, 1024)
     _default_global = (512, 256)
-    if "pnet_cfg" not in dir():
-        pnet_cfg = {}  # Format A checkpoint — use defaults
     pcd_model = PointNet(
         in_channels=3,
         local_channels=tuple(pnet_cfg.get("local_channels", _default_local)),

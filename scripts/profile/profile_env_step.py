@@ -120,11 +120,8 @@ print(
 )
 print(f"[ENVPROFILE] task={args.task} num_envs={args.num_envs} decimation={u.cfg.decimation} steps={args.steps}", flush=True)
 print(f"[ENVPROFILE] total wall per env.step: {total:.2f} ms (incl. timer syncs)", flush=True)
-covered = 0.0
 for k, v in sorted(acc_snapshot.items(), key=lambda kv: -kv[1]):
     print(f"[ENVPROFILE]   {k:40s} {v / args.steps:8.2f} ms", flush=True)
-    if k != "scene.update" or True:
-        covered += v / args.steps
 print(f"[ENVPROFILE] note: scene.update/write_data_to_sim run every substep; reset_idx may nest inside other phases", flush=True)
 env.close()
 simulation_app.close()

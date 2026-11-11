@@ -57,10 +57,10 @@ def enable_fast_substeps(env, contact_sensors: bool = True, robot_write: bool = 
                     in_step[0] = False
 
             def write_data_to_sim():
-                first_substep = u._sim_step_counter % decimation == 1 or decimation == 1
-                wrench_active = robot._instantaneous_wrench_composer.active or robot._permanent_wrench_composer.active
-                if in_step[0] and not first_substep and not wrench_active:
-                    return
+                if in_step[0] and decimation > 1 and u._sim_step_counter % decimation != 1:
+                    wrench_active = robot._instantaneous_wrench_composer.active or robot._permanent_wrench_composer.active
+                    if not wrench_active:
+                        return
                 orig_write()
 
             u.step = step

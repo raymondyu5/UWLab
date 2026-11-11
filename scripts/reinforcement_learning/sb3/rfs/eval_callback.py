@@ -87,10 +87,6 @@ class RFSEvalCallback(BaseCallback):
         self._steps_to_success_buffer = collections.deque(maxlen=400)
         # Extra metric buffers keyed by metric name — populated lazily from env's metrics_spec.
         self._extra_buffers: dict[str, collections.deque] = {}
-        self._last_extra: dict[str, list] = {}
-        self._last_success = [False] * rfs_env.num_envs
-        self._last_grasped = [False] * rfs_env.num_envs
-        self._cache_initialized = [False] * rfs_env.num_envs
         self._ep_step_count = [0] * rfs_env.num_envs
         self._first_success_step = [None] * rfs_env.num_envs
         self._rollout_count = 0
@@ -137,7 +133,6 @@ class RFSEvalCallback(BaseCallback):
             for key in metrics_seen:
                 if key not in ("is_success", "is_grasped") and key not in self._extra_buffers:
                     self._extra_buffers[key] = collections.deque(maxlen=400)
-                    self._last_extra[key] = [False] * self.rfs_env.num_envs
             for i, done in enumerate(dones):
                 if done:
                     self._success_buffer.append(float(metrics_seen["is_success"][i]))
@@ -146,21 +141,12 @@ class RFSEvalCallback(BaseCallback):
                         self._steps_to_success_buffer.append(self._first_success_step[i])
                     for key, buf in self._extra_buffers.items():
                         buf.append(float(metrics_seen[key][i]))
-                        self._last_extra[key][i] = False
-                    self._last_success[i] = False
-                    self._last_grasped[i] = False
-                    self._cache_initialized[i] = False
                     self._ep_step_count[i] = 0
                     self._first_success_step[i] = None
                 else:
                     self._ep_step_count[i] += 1
-                    self._last_success[i] = float(metrics_seen["is_success"][i])
-                    self._last_grasped[i] = float(metrics_seen["is_grasped"][i])
                     if self._first_success_step[i] is None and metrics_seen["is_success"][i]:
                         self._first_success_step[i] = self._ep_step_count[i]
-                    for key in self._extra_buffers:
-                        self._last_extra[key][i] = float(metrics_seen[key][i])
-                    self._cache_initialized[i] = True
             if len(self._success_buffer) == self._success_buffer.maxlen:
                 log_dict = {
                     "train/success_rate": sum(self._success_buffer) / len(self._success_buffer),

@@ -26,6 +26,9 @@ setup_third_party_paths()
 
 from isaaclab.app import AppLauncher
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../scripts/reinforcement_learning/sb3/rfs"))
+from speed_args import add_speed_args, apply_speed_overrides  # noqa: E402
+
 parser = argparse.ArgumentParser(description="RFS eval via RFSEvalCallback (PPO or Gaussian noise).")
 parser.add_argument("--eval_cfg", type=str, required=True, help="YAML with task_id, spawn, device, etc.")
 parser.add_argument(
@@ -55,11 +58,7 @@ parser.add_argument(
     help="eval/distill/rl → env parse mode.",
 )
 parser.add_argument("--seed", type=int, default=42)
-parser.add_argument("--cfm_steps", type=int, default=None, help="Override rfs.cfm_num_steps (RK2 integration steps; trained with 5).")
-parser.add_argument("--cfm_autocast", action="store_true", default=False, help="Override rfs.cfm_autocast (bf16 CFM inference).")
-parser.add_argument("--skip_intermediate_obs", action="store_true", default=False, help="Override rfs.skip_intermediate_obs (see grasp/mdp/fast_step.py).")
-parser.add_argument("--no_fast_substeps", action="store_true", default=False, help="Disable fast_substeps (default on).")
-parser.add_argument("--fast_substeps", action="store_true", default=False, help="Override rfs.fast_substeps (see grasp/mdp/fast_step.py).")
+add_speed_args(parser)
 parser.add_argument("--output_dir", type=str, default=None, help="Eval logs / videos root.")
 parser.add_argument(
     "--asymmetric_ac",
@@ -116,9 +115,6 @@ import uwlab_tasks  # noqa: F401  registers gym envs
 
 _UWLAB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 _SPAWNS_DIR = os.path.join(_UWLAB_DIR, "configs/eval/spawns")
-_RFS_DIR = os.path.join(_UWLAB_DIR, "scripts/reinforcement_learning/sb3/rfs")
-if _RFS_DIR not in sys.path:
-    sys.path.insert(0, _RFS_DIR)
 
 from asymmetric_policy import AsymmetricActorCriticPolicy, resolve_asymmetric_ac
 from wrapper import RFSWrapper, parse_dims as _parse_dims
@@ -173,13 +169,7 @@ def main():
     cfg = _load_yaml(rfs_yaml_path)
     ppo_cfg = cfg["ppo"]
     rfs_cfg = cfg["rfs"]
-    if args_cli.no_fast_substeps:
-        rfs_cfg["fast_substeps"] = False
-    if args_cli.cfm_steps is not None:
-        rfs_cfg["cfm_num_steps"] = args_cli.cfm_steps
-    for flag in ("cfm_autocast", "fast_substeps", "skip_intermediate_obs"):
-        if getattr(args_cli, flag):
-            rfs_cfg[flag] = True
+    apply_speed_overrides(rfs_cfg, args_cli)
 
     noise_dims = _parse_dims(args_cli.noise_dims or rfs_cfg["noise_dims"])
     residual_dims = _parse_dims(args_cli.residual_dims or rfs_cfg.get("residual_dims") or "")

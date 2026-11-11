@@ -33,6 +33,11 @@ from uuid import uuid4
 from isaaclab.app import AppLauncher
 from uwlab.utils.paths import setup_third_party_paths
 
+_RFS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _RFS_DIR not in sys.path:
+    sys.path.insert(0, _RFS_DIR)
+from speed_args import add_speed_args, apply_speed_overrides  # noqa: E402
+
 parser = argparse.ArgumentParser(description="Train RFS policy with PPO.")
 
 # Env / infra
@@ -56,13 +61,7 @@ parser.add_argument("--eval_interval", type=int, default=None,
                     help="Override eval.interval.")
 parser.add_argument("--eval_spawn", type=str, default=None,
                     help="Override eval.spawn config name.")
-parser.add_argument("--cfm_autocast", action="store_true", default=False,
-                    help="Override rfs.cfm_autocast: bf16 autocast for CFM inference (~25%% faster CFM).")
-parser.add_argument("--no_fast_substeps", action="store_true", default=False, help="Disable fast_substeps (default on).")
-parser.add_argument("--fast_substeps", action="store_true", default=False,
-                    help="Override rfs.fast_substeps: skip redundant per-substep sensor/actuator work (see grasp/mdp/fast_step.py).")
-parser.add_argument("--skip_intermediate_obs", action="store_true", default=False,
-                    help="Override rfs.skip_intermediate_obs: compute obs (incl. point cloud) only on the last env step of a PPO step.")
+add_speed_args(parser)
 parser.add_argument("--no_eval_at_start", action="store_true", default=False,
                     help="Skip the eval round at training start (useful for profiling).")
 parser.add_argument("--no_eval_video", action="store_true", default=False)
@@ -94,9 +93,6 @@ if args_cli.video:
 sys.argv = [sys.argv[0]] + hydra_args
 
 # Sibling modules (wrapper, eval_callback, ...) are imported by bare name.
-_RFS_DIR = os.path.dirname(os.path.abspath(__file__))
-if _RFS_DIR not in sys.path:
-    sys.path.insert(0, _RFS_DIR)
 setup_third_party_paths()
 
 app_launcher = AppLauncher(args_cli)
@@ -209,11 +205,7 @@ def main():
     cfg = _load_cfg(args_cli.cfg)
     ppo_cfg = cfg["ppo"]
     rfs_cfg = cfg["rfs"]
-    if args_cli.no_fast_substeps:
-        rfs_cfg["fast_substeps"] = False
-    for flag in ("cfm_autocast", "fast_substeps", "skip_intermediate_obs"):
-        if getattr(args_cli, flag):
-            rfs_cfg[flag] = True
+    apply_speed_overrides(rfs_cfg, args_cli)
     eval_cfg = cfg["eval"]
     reg_cfg = cfg.get("reg", None)
     use_gpu_buffer = cfg.get("gpu_buffer", True)
