@@ -100,6 +100,7 @@ def _convert_urdf_to_usd(asset_path: str, usd_work_dir: Path, *, replace_cylinde
         fix_base=False,
         merge_fixed_joints=True,
         make_instanceable=False,
+        joint_drive=None,
         replace_cylinders_with_capsules=replace_cylinders_with_capsules,
     )
     return UrdfConverter(cfg).usd_path
