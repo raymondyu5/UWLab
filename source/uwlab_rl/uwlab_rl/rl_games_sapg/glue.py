@@ -284,6 +284,15 @@ def register_rlgames_env(env, rl_device="cuda:0", clip_obs=1e6, clip_actions=1e6
         def get_env_info(self):
             return self.env.get_env_info()
 
+        def set_train_info(self, env_frames, *args, **kwargs):
+            pass
+
+        def get_env_state(self):
+            return None
+
+        def set_env_state(self, env_state):
+            pass
+
     vecenv.register(
         "IsaacRlgWrapper",
         lambda config_name, num_actors, **kw: RlGamesGpuEnv(config_name, num_actors, **kw),
