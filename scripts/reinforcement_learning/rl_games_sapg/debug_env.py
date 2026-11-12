@@ -32,6 +32,11 @@ def report(tag, t):
 def main(env_cfg, agent_cfg):
     env = gym.make(args_cli.task, cfg=env_cfg)
     obs, _ = env.reset()
+    u = env.unwrapped
+    names = u.robot.joint_names
+    lo, hi = u._joint_lower, u._joint_upper
+    for j, n in enumerate(names):
+        print(f"[dbg] joint {j} {n} lo={lo[j].item():.3f} hi={hi[j].item():.3f} q0={u.robot.data.joint_pos[0, j].item():.3f}", flush=True)
     for k, v in obs.items():
         report(f"reset obs[{k}]", v)
     for i in range(args_cli.steps):

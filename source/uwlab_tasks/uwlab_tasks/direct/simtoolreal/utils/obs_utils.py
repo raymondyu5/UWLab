@@ -137,7 +137,7 @@ def _joint_obs(env) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Return joint pos (normalized to [-1, 1] by limits), vel, and previous targets."""
     joint_pos = (
         2.0 * (env.robot.data.joint_pos - env._joint_lower)
-        / (env._joint_upper - env._joint_lower)
+        / (env._joint_upper - env._joint_lower).clamp(min=1e-6)
         - 1.0
     )
     return joint_pos, env.robot.data.joint_vel, env._prev_targets
