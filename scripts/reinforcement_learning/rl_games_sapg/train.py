@@ -73,7 +73,8 @@ def main(env_cfg, agent_cfg: dict):
 
     config_name = agent_cfg["params"]["config"]["name"]
     log_root_path = os.path.abspath(os.path.join("logs", "rl_games_sapg", config_name))
-    log_dir = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    # SAPG parses the leading "<int>_" of the experiment name as the policy index.
+    log_dir = "0_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     agent_cfg["params"]["config"]["train_dir"] = log_root_path
     agent_cfg["params"]["config"]["full_experiment_name"] = log_dir
     agent_cfg["params"]["config"]["num_actors"] = env_cfg.scene.num_envs
