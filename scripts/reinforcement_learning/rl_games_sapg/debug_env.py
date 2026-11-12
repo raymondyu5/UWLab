@@ -1,0 +1,49 @@
+"""Step the SimToolReal env with random actions and report NaNs / reward stats (no RL)."""
+
+import argparse
+import sys
+
+from isaaclab.app import AppLauncher
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--task", type=str, default="UW-FrankaLeap-SimToolReal-Direct-v0")
+parser.add_argument("--steps", type=int, default=30)
+AppLauncher.add_app_launcher_args(parser)
+args_cli, hydra_args = parser.parse_known_args()
+sys.argv = [sys.argv[0]] + hydra_args
+simulation_app = AppLauncher(args_cli).app
+
+import gymnasium as gym
+import torch
+
+import isaaclab_tasks  # noqa: F401
+import uwlab_tasks  # noqa: F401
+from uwlab_tasks.utils.hydra import hydra_task_config
+
+
+def report(tag, t):
+    t = t.float()
+    bad = (~torch.isfinite(t)).any(dim=0)
+    print(f"[dbg] {tag}: shape={tuple(t.shape)} nonfinite_cols={bad.nonzero().flatten().tolist()} "
+          f"absmax={t[torch.isfinite(t)].abs().max().item() if torch.isfinite(t).any() else 'nan'}", flush=True)
+
+
+@hydra_task_config(args_cli.task, "rl_games_sapg_cfg_entry_point")
+def main(env_cfg, agent_cfg):
+    env = gym.make(args_cli.task, cfg=env_cfg)
+    obs, _ = env.reset()
+    for k, v in obs.items():
+        report(f"reset obs[{k}]", v)
+    for i in range(args_cli.steps):
+        a = torch.rand(env.unwrapped.num_envs, env.unwrapped.cfg.action_space, device=env.unwrapped.device) * 2 - 1
+        obs, rew, term, trunc, info = env.step(a)
+        if i % 5 == 0 or not torch.isfinite(rew).all() or any(not torch.isfinite(v).all() for v in obs.values()):
+            for k, v in obs.items():
+                report(f"step{i} obs[{k}]", v)
+            print(f"[dbg] step{i} rew mean={rew.mean().item():.4f} finite={torch.isfinite(rew).all().item()} "
+                  f"term={term.sum().item()} trunc={trunc.sum().item()}", flush=True)
+    env.close()
+
+
+main()
+simulation_app.close()
