@@ -36,6 +36,15 @@ def allocate_state_buffers(env) -> None:
     env._fingertip_body_ids = env.robot.find_bodies(list(robot_cfg.fingertip_bodies), preserve_order=True)[0]
     assert len(env._fingertip_body_ids) == NUM_FINGERTIPS
 
+    # The Franka+LEAP USD ships panda_joint7 without finite limits (+-FLT_MAX), which breaks
+    # limit normalization and reset noise. Force the real Franka limits for any such joint.
+    _FRANKA_LIMITS = {"panda_joint7": (-2.8973, 2.8973)}
+    for jname, (lo, hi) in _FRANKA_LIMITS.items():
+        jid = env.robot.find_joints(jname)[0]
+        cur = env.robot.data.joint_pos_limits[0, jid[0]]
+        if not (torch.isfinite(cur).all() and cur.abs().max() < 1e3):
+            new = torch.tensor([lo, hi], device=env.device).expand(env.num_envs, len(jid), 2).contiguous()
+            env.robot.write_joint_position_limit_to_sim(new, joint_ids=jid)
     limits = env.robot.data.joint_pos_limits  # (N, num_joints, 2), Lab order
     env._joint_lower = limits[0, :, 0].clone()
     env._joint_upper = limits[0, :, 1].clone()
