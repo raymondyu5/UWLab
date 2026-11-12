@@ -261,11 +261,29 @@ def register_rlgames_env(env, rl_device="cuda:0", clip_obs=1e6, clip_actions=1e6
 
     Uses isaaclab_rl's RlGamesVecEnvWrapper (policy group -> "obs", critic group -> "states").
     """
-    from isaaclab_rl.rl_games import RlGamesGpuEnv, RlGamesVecEnvWrapper
+    from isaaclab_rl.rl_games import RlGamesVecEnvWrapper
 
     from uwlab_rl.rl_games_sapg.common import env_configurations, vecenv
 
     wrapped = RlGamesVecEnvWrapper(env, rl_device, clip_obs, clip_actions)
+
+    class RlGamesGpuEnv:
+        # Same as isaaclab_rl's, but resolves the config in the *vendored* registry.
+        def __init__(self, config_name, num_actors, **kwargs):
+            self.env = env_configurations.configurations[config_name]["env_creator"](**kwargs)
+
+        def step(self, action):
+            return self.env.step(action)
+
+        def reset(self):
+            return self.env.reset()
+
+        def get_number_of_agents(self):
+            return self.env.get_number_of_agents()
+
+        def get_env_info(self):
+            return self.env.get_env_info()
+
     vecenv.register(
         "IsaacRlgWrapper",
         lambda config_name, num_actors, **kw: RlGamesGpuEnv(config_name, num_actors, **kw),
