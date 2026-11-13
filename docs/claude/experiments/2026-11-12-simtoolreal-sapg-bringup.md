@@ -27,3 +27,10 @@ Untried: lower/closer arm start pose (hand starts ~0.3 m above object), palm/fin
 Found the inherited grasp-env ARM_RESET holds the hand ~horizontal (fingertips +0.13 m in x from palm). CEM in sim (`search_arm_pose.py`, jobs 43201186 and a z=0.92 rerun) gave arm q=[0.5094,0.1869,-0.1946,-2.0585,-0.963,1.1338,0.336]: palm (-0.03,0,0.89), fingers straight down, fingertips z 0.70-0.72 (objects z ~0.63). Now the default in `simtoolreal_env_cfg.py`.
 At 622 epochs (~1h): rewards/step 42 (v1 at same epoch ~60), lifting_rew ~12 (v1 ~9), lift_bonus ~30 (same), successes ~0.001. No clear improvement yet; not conclusive this early. Compare again at ~3000 epochs against v1 (rewards ~72, lifting ~9, bonus ~29).
 Next if both stay flat: palm/fingertip offset calibration, rollout video, reward-scale check, terminations (done_fall still ~40%).
+
+## v1 vs v2 comparison (v1 5302 epochs / 5.7h, v2 1626 epochs / 2h)
+v1: rewards/step ~74, lifting_rew ~9.8, lift_bonus ~30, successes ~0.0005, all_goals_hit 0 (flat since ~epoch 1000).
+v2 (fingers-down start): rewards/step ~49 (lower), lifting_rew ~12.6, lift_bonus ~30, successes ~0, all_goals_hit 0.
+Conclusion: arm start pose is NOT the bottleneck; both plateau identically (~10% of episodes cross the lift threshold, none sustained). Cancelled v2 (43201499) as redundant; v1 (43194989) left running.
+Reward audit: lifting/fingertip/keypoint reward code and object init z / lift threshold match the original (table box identical; object spawns 0.1 m above the table top as in the original). No port bug found.
+Remaining suspects: LEAP palm/fingertip offsets (0), real-robot (soft) arm gains vs velocity-delta control, grasp physics (friction/contact offsets for the LEAP hand), exploration; best next step is a policy rollout (play script on the v1 checkpoint) printing fingertip-object distance, contacts and object height, or a video.
