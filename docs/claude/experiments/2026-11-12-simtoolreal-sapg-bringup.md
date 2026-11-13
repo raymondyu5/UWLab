@@ -22,3 +22,8 @@ Open suspects if it never lifts: early terminations (ep len ~415/600), arm defau
 Still plateaued: rewards/step ~72, ep length ~400, successes ~0.001, lifting_rew ~9, lift_bonus ~29 (~10% of episodes cross the 0.15 m lift threshold, no sustained lifts), all_goals_hit 0.
 Positive signs: fingertip_delta_rew 6 -> 49 (learns to approach), done_fall 93% -> 43%, done_timeout 55%; per-epoch max lifting_rew ~1700 and bonus_rew 1000, so goal hits are reachable in some envs.
 Untried: lower/closer arm start pose (hand starts ~0.3 m above object), palm/fingertip offset calibration, rollout video to see what the policy does. Job 43194989 left running (48h limit).
+
+## v2: fingers-down arm start (job 43201499, run 0_2026-11-12_19-40-20)
+Found the inherited grasp-env ARM_RESET holds the hand ~horizontal (fingertips +0.13 m in x from palm). CEM in sim (`search_arm_pose.py`, jobs 43201186 and a z=0.92 rerun) gave arm q=[0.5094,0.1869,-0.1946,-2.0585,-0.963,1.1338,0.336]: palm (-0.03,0,0.89), fingers straight down, fingertips z 0.70-0.72 (objects z ~0.63). Now the default in `simtoolreal_env_cfg.py`.
+At 622 epochs (~1h): rewards/step 42 (v1 at same epoch ~60), lifting_rew ~12 (v1 ~9), lift_bonus ~30 (same), successes ~0.001. No clear improvement yet; not conclusive this early. Compare again at ~3000 epochs against v1 (rewards ~72, lifting ~9, bonus ~29).
+Next if both stay flat: palm/fingertip offset calibration, rollout video, reward-scale check, terminations (done_fall still ~40%).
