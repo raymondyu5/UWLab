@@ -42,6 +42,7 @@ def main(env_cfg, agent_cfg):
     runner.load(agent_cfg)
     player = runner.create_player()
     player.restore(args_cli.checkpoint)
+    player.has_batch_dimension = True  # vecenv obs are already (N, D)
     player.reset()
     u = env.unwrapped
     obs = player.env_reset(player.env)
