@@ -56,10 +56,10 @@ class RobotCfg:
     # Local offsets (body frame) for the palm center / fingertip pads.
     palm_center_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
     fingertip_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    # Arm initial pose / hand initial pose (from the UWLab grasp envs' reset pose).
-    arm_default_pos: tuple[float, ...] = (
-        0.31088299, 0.0040700440, -0.31125304, -2.0509737, 0.0014107295, 2.0548446, 0.78060406,
-    )
+    # Arm initial pose: found by CEM in sim (scripts/.../search_arm_pose.py) so the palm sits ~0.25 m above the
+    # object with the fingers pointing straight down (palm ~(-0.03, 0, 0.89), fingertips z ~0.70-0.72).
+    # The grasp envs' ARM_RESET holds the hand roughly horizontal, which is a poor start for picking tools up.
+    arm_default_pos: tuple[float, ...] = (0.5094, 0.1869, -0.1946, -2.0585, -0.963, 1.1338, 0.336)
     hand_default_pos: tuple[float, ...] = (0.0,) * NUM_HAND_JOINTS
 
 
