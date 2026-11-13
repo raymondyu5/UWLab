@@ -34,3 +34,9 @@ v2 (fingers-down start): rewards/step ~49 (lower), lifting_rew ~12.6, lift_bonus
 Conclusion: arm start pose is NOT the bottleneck; both plateau identically (~10% of episodes cross the lift threshold, none sustained). Cancelled v2 (43201499) as redundant; v1 (43194989) left running.
 Reward audit: lifting/fingertip/keypoint reward code and object init z / lift threshold match the original (table box identical; object spawns 0.1 m above the table top as in the original). No port bug found.
 Remaining suspects: LEAP palm/fingertip offsets (0), real-robot (soft) arm gains vs velocity-delta control, grasp physics (friction/contact offsets for the LEAP hand), exploration; best next step is a policy rollout (play script on the v1 checkpoint) printing fingertip-object distance, contacts and object height, or a video.
+
+## rollout_diag finding, spawn-height fix and v3 (job 43205003)
+- rollout_diag on the v1 checkpoint: policy sat still; objects spawned above the table (offset 0.25) fell from 0.631 to ~0.55 after reset, so the lift (`z_lift` vs `_object_init_z`) and fingertip-delta baselines were taken from a non-resting state (reward dead zone).
+- Fix: `table_object_z_offset` 0.25 -> 0.18 (commit 34ad6dc). v3 = `simtoolreal_sapg_v3.sbatch`, run dir `0_2026-11-12_21-58-55`.
+- v3 at ~764 epochs (~55 min after startup): lifting_rew ~206 (v1/v2: ~9), lift_bonus ~100 (v1/v2: ~30), rewards/step ~291 (v1: ~70). Successes still ~0 and all_goals_hit 0, so goal tracking is not yet learned.
+- Caveat: the big lift jump may partly be an easy lift (bumping/pushing) rather than a grasp; verify with rollout_diag on a v3 checkpoint. Next: re-check curves at ~3000 epochs; if successes stay 0, calibrate palm/fingertip offsets and grasp physics.
