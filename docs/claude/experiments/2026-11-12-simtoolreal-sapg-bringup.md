@@ -17,3 +17,8 @@ Run dir (klone): `logs/rl_games_sapg/0_simtoolreal_sapg/0_2026-11-12_15-55-15/`;
 Plateau: rewards/step ~70, episode length ~415, successes ~0.001, lift_bonus ~32, lifting_rew ~8.5 (no further improvement since ~epoch 1000).
 Geometry dump at reset (debug job 43197893): base (-0.5,0,0.47); palm z 0.89-0.98, objects z 0.60-0.65 (table top 0.53), goals z 0.62-0.90, palm-object 0.30 m, fingertip-object 0.22-0.50 m, goal-object 0.22 m. Placement is not obviously broken (goals within reach); the hand just starts far from the object.
 Open suspects if it never lifts: early terminations (ep len ~415/600), arm default pose starting too high/far, untuned palm/fingertip offsets (0), reward scales vs. a different hand, needs far more epochs. Next: inspect termination causes and a rollout, try a lower/closer arm start.
+
+## Update at ~3.4h / 2919 epochs
+Still plateaued: rewards/step ~72, ep length ~400, successes ~0.001, lifting_rew ~9, lift_bonus ~29 (~10% of episodes cross the 0.15 m lift threshold, no sustained lifts), all_goals_hit 0.
+Positive signs: fingertip_delta_rew 6 -> 49 (learns to approach), done_fall 93% -> 43%, done_timeout 55%; per-epoch max lifting_rew ~1700 and bonus_rew 1000, so goal hits are reachable in some envs.
+Untried: lower/closer arm start pose (hand starts ~0.3 m above object), palm/fingertip offset calibration, rollout video to see what the policy does. Job 43194989 left running (48h limit).
