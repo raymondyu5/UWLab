@@ -37,6 +37,17 @@ def main(env_cfg, agent_cfg):
     lo, hi = u._joint_lower, u._joint_upper
     for j, n in enumerate(names):
         print(f"[dbg] joint {j} {n} lo={lo[j].item():.3f} hi={hi[j].item():.3f} q0={u.robot.data.joint_pos[0, j].item():.3f}", flush=True)
+    org = u.scene.env_origins
+    palm = u.robot.data.body_pos_w[:, u._palm_body_id] - org
+    ft = u.robot.data.body_pos_w[:, u._fingertip_body_ids] - org.unsqueeze(1)
+    objp = u.object.data.root_pos_w - org
+    goal = u.goal_viz.data.root_pos_w - org
+    base = u.robot.data.root_pos_w - org
+    for e in range(4):
+        print(f"[dbg] env{e} base={base[e].tolist()} palm={palm[e].tolist()} obj={objp[e].tolist()} goal={goal[e].tolist()} "
+              f"ft_mean={ft[e].mean(0).tolist()} ft_obj_dist={(ft[e]-objp[e]).norm(dim=-1).tolist()}", flush=True)
+    print(f"[dbg] palm-obj dist mean={(palm-objp).norm(dim=-1).mean().item():.3f} goal-obj dist mean={(goal-objp).norm(dim=-1).mean().item():.3f} "
+          f"obj z range=({objp[:,2].min().item():.3f},{objp[:,2].max().item():.3f}) goal z range=({goal[:,2].min().item():.3f},{goal[:,2].max().item():.3f})", flush=True)
     for k, v in obs.items():
         report(f"reset obs[{k}]", v)
     for i in range(args_cli.steps):
