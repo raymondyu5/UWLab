@@ -123,7 +123,11 @@ class ResetCfg:
     # Table surface = table_reset_z + table_size[2] / 2 (table box centered at table_reset_z).
     table_reset_z: float = 0.38
     table_reset_z_range: float = 0.01
-    table_object_z_offset: float = 0.25
+    # Object spawn height above table_reset_z. The table box is centered at table_reset_z with half-height 0.15,
+    # so its top is at +0.15 and a thin tool rests at ~+0.17. The original 0.25 dropped objects ~0.08 m after
+    # reset, so _object_init_z / the closest-fingertip baseline were taken above the resting state, giving the
+    # lift and fingertip-delta rewards a dead zone (rollout_diag showed the policy then just sits still).
+    table_object_z_offset: float = 0.18
 
     goal_sampling_type: str = "delta"  # "delta" | "absolute"
     delta_goal_distance: float = 0.1
