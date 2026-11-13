@@ -10,4 +10,4 @@
 #SBATCH --time=00:30:00
 #SBATCH --output=/mmfs1/gscratch/weirdlab/will/UWLab/logs/slurm/%x-%j.out
 cd /mmfs1/gscratch/weirdlab/will/UWLab
-bash scripts/cluster/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/rl_games_sapg/search_arm_pose.py --task UW-FrankaLeap-SimToolReal-Direct-v0 --headless env.scene.num_envs=256 env.assets.num_assets_per_type=4"
+bash scripts/cluster/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/rl_games_sapg/search_arm_pose.py --task UW-FrankaLeap-SimToolReal-Direct-v0 --headless --target 0.0 0.0 0.92 env.scene.num_envs=256 env.assets.num_assets_per_type=4"
