@@ -12,3 +12,8 @@ Run dir (klone): `logs/rl_games_sapg/0_simtoolreal_sapg/0_2026-11-12_15-55-15/`;
 - Not yet learning the task: successes ~0.001, all_goals_hit 0, lift_bonus_rew flat (~33/episode), lifting_rew flat (~9).
 - Early (original run needs far more epochs). If still flat after several hours, retune the guessed placement (robot base pose, goal volume, palm/fingertip offsets, arm default pose).
 - Known nuisance: `best/model.pth` removal raises a retried exception in the vendored saver (training continues).
+
+## Update at ~2.4h / 1940 epochs
+Plateau: rewards/step ~70, episode length ~415, successes ~0.001, lift_bonus ~32, lifting_rew ~8.5 (no further improvement since ~epoch 1000).
+Geometry dump at reset (debug job 43197893): base (-0.5,0,0.47); palm z 0.89-0.98, objects z 0.60-0.65 (table top 0.53), goals z 0.62-0.90, palm-object 0.30 m, fingertip-object 0.22-0.50 m, goal-object 0.22 m. Placement is not obviously broken (goals within reach); the hand just starts far from the object.
+Open suspects if it never lifts: early terminations (ep len ~415/600), arm default pose starting too high/far, untuned palm/fingertip offsets (0), reward scales vs. a different hand, needs far more epochs. Next: inspect termination causes and a rollout, try a lower/closer arm start.
