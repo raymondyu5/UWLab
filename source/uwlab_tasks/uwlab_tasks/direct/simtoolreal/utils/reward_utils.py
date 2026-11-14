@@ -17,12 +17,9 @@ def lifting_reward(
     lifting_bonus_threshold: float,
     lifting_bonus: float,
     lifting_rew_scale: float,
-    gate: torch.Tensor | None = None,  # (N,) bool; lift only counts where True
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Lift progress, one-shot lift bonus, and latched lifted state."""
     z_lift = 0.05 + object_z - object_init_z
-    if gate is not None:
-        z_lift = torch.where(gate, z_lift, torch.zeros_like(z_lift))
     lift_rew = torch.clamp(z_lift, 0.0, 0.5)
     lifted = (z_lift > lifting_bonus_threshold) | prev_lifted
     just_crossed = lifted & ~prev_lifted
@@ -104,11 +101,6 @@ def compute_rewards(env) -> torch.Tensor:
     env_origins = env.scene.env_origins
     obj_pos = env.object.data.root_pos_w - env_origins
 
-    gate = None
-    if rew_cfg.lift_gate_dist > 0.0:
-        near = (env._curr_fingertip_distances < rew_cfg.lift_gate_dist).sum(dim=-1)
-        gate = near >= rew_cfg.lift_gate_min_fingertips
-
     lift_rew, lift_bonus_rew, new_lifted = lifting_reward(
         object_z=obj_pos[:, 2],
         object_init_z=env._object_init_z,
@@ -116,7 +108,6 @@ def compute_rewards(env) -> torch.Tensor:
         lifting_bonus_threshold=rew_cfg.lifting_bonus_threshold,
         lifting_bonus=rew_cfg.lifting_bonus,
         lifting_rew_scale=rew_cfg.lifting_rew_scale,
-        gate=gate,
     )
     env._lifted_object = new_lifted
 
