@@ -63,3 +63,16 @@
   start (like the grasp envs' ARM_RESET, which the CEM pose replaced untested) puts the pocket near the object without table contact.
 - Next (not done): re-run the CEM start-pose search targeting the pocket point (palm + R * (0.025, 0.029, 0.058)) at object height with open fingers clear of the
   table, and without the fingers-down constraint; then compare against the plateau.
+
+## Side-on start pose (pocket-targeted CEM), job 43255904 `p2p_side` (commit e9135dd)
+- `search_arm_pose_pocket.py` (local, 256 envs, cost 0.080): pocket at (0.00, -0.00, 0.61), palm (-0.04, -0.01, 0.66), pads z 0.56-0.61, hand tilted,
+  q = (0.3489, 0.3573, -0.2639, -2.1984, -0.4844, 2.1007, 1.2677). Set as `Play2PerfectRobotCfg.arm_default_pos`.
+- Full run, epoch ~510: rewards/step ~288, lifting_rew ~196, lift_bonus ~94, successes 0, all_goals_hit 0 (same plateau as every other variant).
+- rollout_diag (local, epoch 510): fingertip body-origin distance 0.24 -> 0.25 m (flat, no retreat; earlier starts drifted 0.19 -> 0.4-0.6),
+  palm_obj ~0.18-0.22, palm z ~0.70, arm_vel ~0.06. A few envs lift 0.4-0.5 m; closest mean fingertip distance per env 0.07-0.28 m.
+  The policy now holds near the object but does not close in or grasp. Job cancelled (plateaued).
+- Net: five variants (baseline, pad offsets, low spawn noise, faster arm, side-on start) all plateau at ~280-295 reward/step with 0 successes. Grasp
+  physics works when the object is put in the hand (scripted test), so the remaining gap is exploration/reward: the policy never discovers
+  approach-and-close, and the task reward gives no gradient toward the pocket (distance-delta reward uses fingertip pads, not the pocket).
+- Ideas not tried: reward distance to the grasp pocket; longer training / more exploration (SAPG expl coefficients); curriculum starting with the object in the
+  hand; comparing against SimToolReal's Kuka+Sharpa learning curve at the same epoch count to see how much earlier it separates from the plateau.
