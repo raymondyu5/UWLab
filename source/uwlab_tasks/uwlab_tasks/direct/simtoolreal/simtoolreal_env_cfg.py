@@ -100,6 +100,10 @@ class RewardCfg:
     lifting_rew_scale: float = 20.0
     lifting_bonus: float = 300.0
     lifting_bonus_threshold: float = 0.15
+    # Anti-batting gate: if > 0, lift reward/bonus only count while at least `lift_gate_min_fingertips`
+    # fingertips are within `lift_gate_dist` metres of the object (0 disables; original behaviour).
+    lift_gate_dist: float = 0.0
+    lift_gate_min_fingertips: int = 2
 
     distance_delta_rew_scale: float = 50.0
     reach_goal_bonus: float = 1000.0
