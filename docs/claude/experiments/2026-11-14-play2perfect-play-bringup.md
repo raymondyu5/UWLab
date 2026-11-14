@@ -50,3 +50,16 @@
 - Still open: why the policy moves away instead of approaching; object falling off the narrow table; whether early `fall` terminations dominate the
   training signal; possible bug/mismatch in the Franka+LEAP action or observation path (e.g. hand joint ordering vs normalization, saturated outputs).
   A scripted reach/grasp test (no policy) would separate env bugs from RL issues.
+
+## Scripted grasp check (no policy), `scripts/reinforcement_learning/rl_games_sapg/scripted_grasp_test.py` (local, 16 envs)
+- Hand action mapping is correct: +1 on all hand actions closes the hand (joint-range fraction 0.05 -> 0.95-0.99).
+- Closing the empty hand puts the pad centroid at (0.025, 0.029, 0.058) in the `palm_lower` frame, i.e. the grasp pocket is only ~6 cm from the palm origin.
+- Object placed at that pocket (held kinematically while the hand closes, then released): grasped and carried. After raising the arm,
+  follow_ratio (object displacement along palm displacement) ~1.0 in ~12/16 envs, 9/16 within 8 cm of the pads; palm moved 0.16 m, object 0.19 m.
+  Object placed at the *open* pad centroid (first try) is not grasped (it is outside the curl pocket).
+- Conclusion: grasp physics, friction, hand mapping and arm lift all work. The failure is reaching/approach: to grasp, the palm must sit within ~6 cm of the object.
+  The CEM start pose (fingers straight down, palm z ~0.78, fingertips just above the table) is a poor start: the pocket is ~0.2 m above the object, and lowering
+  the palm with fingers pointing down would drive the open fingertips into the table (they extend ~10+ cm below the palm). A side-on / roughly horizontal hand
+  start (like the grasp envs' ARM_RESET, which the CEM pose replaced untested) puts the pocket near the object without table contact.
+- Next (not done): re-run the CEM start-pose search targeting the pocket point (palm + R * (0.025, 0.029, 0.058)) at object height with open fingers clear of the
+  table, and without the fingers-down constraint; then compare against the plateau.
