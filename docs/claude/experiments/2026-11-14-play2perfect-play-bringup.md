@@ -16,3 +16,15 @@
 - Conclusion: the lower start pose did not change the outcome. Not changed further, pending the user's call (no reward gating, per the earlier instruction).
 - Candidate next checks (not done): calibrate palm/fingertip offsets for LEAP (so distance terms measure pads), object xy spawn noise vs hand position,
   LEAP friction/contact offsets, arm gains vs velocity-delta control.
+
+## Pad-offset fix (option 1), job 43254111 `p2p_pad` (commit bbcaf5b)
+- Measured from the robot USD collision meshes (`assets/robot/franka_leap/franka_right_leap_long_finger_sensor.usd`): fingertip mesh far-end centroid
+  (-0.002, -0.047, 0.015) in the fingertip body frame (thumb (-0.002, -0.053, -0.014)), palm_lower mesh centroid (0.015, 0.007, 0.075). The tips extend ~5 cm
+  from the body origins, so zero offsets put obs points and distance terms 5-8 cm off the pads.
+- Changes (Play2Perfect task only): per-fingertip `fingertip_offset`, `palm_center_offset`, and `reward.fingertip_distance_from_pad=True` (distance-delta
+  reward and hand_far termination measured at the pads). SimToolReal task unchanged. Old run 43251083 was cancelled at epoch ~2700 to free quota.
+- Result at epoch ~500 (494 epochs): rewards/step ~280, lifting_rew ~195, lift_bonus ~100, successes 0, all_goals_hit 0 (same plateau as before).
+- rollout_diag on epoch-500 checkpoint (local, 24 envs; note: the script measures fingertip body origins): ft_dist 0.19 -> 0.30 m over the episode,
+  palm z ~0.78-0.82, hand_close ~0.5; max lift up to 0.48 m on a few envs with min fingertip distance >= 0.07 m. Still batting, no grasp approach.
+- Conclusion: pad offsets alone do not fix learning. Remaining candidates: object xy spawn vs hand, LEAP friction/contact offsets, arm gains vs velocity-delta
+  control. Job 43254111 is still running (plateaued).
