@@ -28,3 +28,12 @@
   palm z ~0.78-0.82, hand_close ~0.5; max lift up to 0.48 m on a few envs with min fingertip distance >= 0.07 m. Still batting, no grasp approach.
 - Conclusion: pad offsets alone do not fix learning. Remaining candidates: object xy spawn vs hand, LEAP friction/contact offsets, arm gains vs velocity-delta
   control. Job 43254111 is still running (plateaued).
+
+## Arm gain check (option 4), local, 8 envs, `scripts/reinforcement_learning/rl_games_sapg/arm_track_test.py`
+- Full-scale constant action (+1) on one arm joint for 60 policy steps (1 s): target moves 0.08-0.15 rad, the joint follows to 0.04-0.13 rad (~80% for joints 0-5,
+  ~43% for joint 6), palm moves 2-11 cm. Arm gains are adequate; tracking is not the bottleneck.
+- The slowness is the action recipe: target += 1.5 * (1/60) * a, then a 0.1 moving average, so a full-scale action moves the target ~0.0025 rad/step
+  (~0.15 rad/s, ~8 cm/s at the palm). Inherited unchanged from SimToolReal/Play2Perfect (`dof_speed_scale` 1.5, `arm_moving_average` 0.1).
+  Reaching an object ~0.2-0.25 m away takes several seconds of sustained full-scale action against the arm action penalty (0.03 * |joint vel|).
+- Remaining untested candidates: object xy spawn vs hand (option 2), LEAP friction/contact offsets (option 3), and whether the slow arm speed (recipe) matters
+  here (e.g. `action.dof_speed_scale` / `arm_moving_average`), which would deviate from the Play2Perfect recipe.
