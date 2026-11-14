@@ -55,7 +55,8 @@ class RobotCfg:
     hand_joint_regex: str = "j[0-9]+"
     # Local offsets (body frame) for the palm center / fingertip pads.
     palm_center_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    fingertip_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    # One offset for all fingertips, or one per entry of fingertip_bodies.
+    fingertip_offset: tuple[float, float, float] | tuple[tuple[float, float, float], ...] = (0.0, 0.0, 0.0)
     # Arm initial pose: found by CEM in sim (scripts/.../search_arm_pose.py) so the palm sits ~0.25 m above the
     # object with the fingers pointing straight down (palm ~(-0.03, 0, 0.89), fingertips z ~0.70-0.72).
     # The grasp envs' ARM_RESET holds the hand roughly horizontal, which is a poor start for picking tools up.
@@ -106,6 +107,11 @@ class RewardCfg:
 
     arm_actions_penalty_scale: float = 0.03
     hand_actions_penalty_scale: float = 0.003
+
+    # Where the fingertip-to-object distance (distance-delta reward, hand_far termination) is measured from.
+    # False: each fingertip body's origin (SimToolReal/Kuka behaviour). True: the pad point the policy observes,
+    # body + RobotCfg.fingertip_offset.
+    fingertip_distance_from_pad: bool = False
 
 
 @configclass
