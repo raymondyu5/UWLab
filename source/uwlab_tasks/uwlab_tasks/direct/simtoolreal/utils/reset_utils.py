@@ -12,6 +12,7 @@ import torch
 from isaaclab.utils.math import random_orientation
 
 from .action_utils import sample_log_uniform
+from .goal_table_clearance import min_goal_z
 from .goal_sampling import sample_absolute_goal_pose, sample_delta_goal_pose
 from ..simtoolreal_env_cfg import NUM_ARM_JOINTS, NUM_HAND_JOINTS
 from .obs_utils import KEYPOINT_CORNERS, NUM_FINGERTIPS
@@ -204,8 +205,20 @@ def _reset_table_pose(env, env_ids: torch.Tensor) -> None:
     env._table_z_per_env[env_ids] = table_z
 
     pos_local = torch.zeros(n, 3, device=env.device)
+    pos_local[:, :2] = torch.as_tensor(cfg.table_reset_xy, device=env.device, dtype=torch.float32)
     pos_local[:, 2] = table_z
-    quat = torch.tensor([1.0, 0.0, 0.0, 0.0], device=env.device).unsqueeze(0).expand(n, -1)
+
+    xy_range = tuple(float(v) for v in cfg.table_reset_xy_range_m)
+    if xy_range[0] > 0.0 or xy_range[1] > 0.0:
+        pos_local[:, 0] += torch.empty(n, device=env.device).uniform_(-xy_range[0], xy_range[0])
+        pos_local[:, 1] += torch.empty(n, device=env.device).uniform_(-xy_range[1], xy_range[1])
+
+    yaw_range_deg = float(cfg.table_reset_yaw_range_deg)
+    if yaw_range_deg > 0.0:
+        half = torch.empty(n, device=env.device).uniform_(-1.0, 1.0) * yaw_range_deg * (torch.pi / 180.0) * 0.5
+        quat = torch.stack([torch.cos(half), torch.zeros_like(half), torch.zeros_like(half), torch.sin(half)], dim=-1)
+    else:
+        quat = torch.tensor([1.0, 0.0, 0.0, 0.0], device=env.device).unsqueeze(0).expand(n, -1)
 
     pose = torch.cat([pos_local + env_origins, quat], dim=-1)
     env.table.write_root_pose_to_sim(pose, env_ids=env_ids)
@@ -219,8 +232,8 @@ def _reset_object_pose(env, env_ids: torch.Tensor) -> None:
     noise = torch.empty(n, 3, device=env.device).uniform_(-1.0, 1.0)
     pos_local = torch.stack(
         (
-            noise[:, 0] * cfg.reset_position_noise_x,
-            noise[:, 1] * cfg.reset_position_noise_y,
+            cfg.table_reset_xy[0] + noise[:, 0] * cfg.reset_position_noise_x,
+            cfg.table_reset_xy[1] + noise[:, 1] * cfg.reset_position_noise_y,
             env._table_z_per_env[env_ids]
             + cfg.table_object_z_offset
             + noise[:, 2] * cfg.reset_position_noise_z,
@@ -266,6 +279,17 @@ def _reset_goal_pose(env, env_ids: torch.Tensor, mode: str) -> None:
         )
     else:
         raise ValueError(f"unknown goal sampling mode: {mode}")
+
+    if cfg.use_goal_table_clearance:
+        # Lift the goal off the table: the object's reach below its origin depends on the goal orientation.
+        floor_z = min_goal_z(
+            new_quat,
+            env._object_collision_corners[env_ids],
+            env._table_z_per_env[env_ids] + env._table_half_height,
+            cfg.goal_table_clearance_m,
+        )
+        new_pos_local = new_pos_local.clone()
+        new_pos_local[:, 2] = torch.maximum(new_pos_local[:, 2], floor_z)
 
     pose = torch.cat([new_pos_local + env_origins, new_quat], dim=-1)
     env.goal_viz.write_root_pose_to_sim(pose, env_ids=env_ids)

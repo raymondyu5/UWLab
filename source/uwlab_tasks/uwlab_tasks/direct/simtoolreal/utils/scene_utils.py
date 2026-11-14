@@ -24,6 +24,7 @@ from isaaclab.sim.utils import find_matching_prim_paths, get_current_stage
 from uwlab_assets.robots.franka_leap.franka_leap import IMPLICIT_FRANKA_LEAP
 
 from .generate_objects import generate_handle_head_urdfs
+from .goal_table_clearance import collision_corners
 
 _CONTACT_OFFSET = 0.002
 _REST_OFFSET = 0.0
@@ -321,6 +322,10 @@ def setup_scene(env) -> None:
 
     # 6. Per-env scale tensor for spawned Objects.
     _build_object_scale_tensor(env, object_scales_normalized, len(object_usd_paths))
+    # ... and each env's object collision-box corners / the table half height (goal-table clearance).
+    pool_corners = torch.stack([torch.as_tensor(collision_corners(u), device=env.device) for u in urdf_paths])
+    env._object_collision_corners = pool_corners[env._object_asset_index_per_env]
+    env._table_half_height = assets_cfg.table_size[2] / 2
 
     # 7. Register with scene so DirectRLEnv refreshes their tensors each step.
     env.scene.articulations["robot"] = env.robot

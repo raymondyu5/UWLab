@@ -128,6 +128,11 @@ class ResetCfg:
     # reset, so _object_init_z / the closest-fingertip baseline were taken above the resting state, giving the
     # lift and fingertip-delta rewards a dead zone (rollout_diag showed the policy then just sits still).
     table_object_z_offset: float = 0.18
+    # Table centre in env XY (objects spawn around it), plus per-env XY / yaw noise at reset
+    # (uniform half-widths, m / degrees). Zeros keep the table at the env origin (SimToolReal).
+    table_reset_xy: tuple[float, float] = (0.0, 0.0)
+    table_reset_xy_range_m: tuple[float, float] = (0.0, 0.0)
+    table_reset_yaw_range_deg: float = 0.0
 
     goal_sampling_type: str = "delta"  # "delta" | "absolute"
     delta_goal_distance: float = 0.1
@@ -136,6 +141,10 @@ class ResetCfg:
     target_volume_mins: tuple[float, float, float] = (-0.2, -0.25, 0.62)
     target_volume_maxs: tuple[float, float, float] = (0.2, 0.25, 0.9)
     target_volume_region_scale: float = 1.0
+    # Raise each sampled goal z until the object at the goal orientation is goal_table_clearance_m
+    # above the table top (utils/goal_table_clearance.py). Off leaves goals where the sampler puts them.
+    use_goal_table_clearance: bool = False
+    goal_table_clearance_m: float = 0.01
 
 
 @configclass
