@@ -23,10 +23,11 @@ class Play2PerfectTerminationCfg(TerminationCfg):
 
 @configclass
 class Play2PerfectRobotCfg(RobotCfg):
-    # Low start: CEM search (palm z target 0.66, job 43250700) landed with the fingers straight down, palm at
-    # ~(-0.03, -0.01, 0.77) and fingertips at z 0.58-0.61 (thumb 0.73), i.e. 2-4 cm above objects resting on the
-    # table (top 0.53, tool tops ~0.57). SimToolReal's start had the palm at 0.89 and fingertips at 0.70-0.72.
-    arm_default_pos: tuple[float, ...] = (0.4955, 0.3251, -0.2187, -2.1869, -1.037, 1.4135, 0.4764)
+    # Side-on grasp start: CEM (search_arm_pose_pocket.py) puts the closed-hand grasp pocket (6 cm from the palm origin, see
+    # scripted_grasp_test.py) at object height, ~0.61 vs target 0.58, with the open fingertip pads >= 0.56 (table top 0.53).
+    # Result: palm ~(-0.04, -0.01, 0.66), hand tilted (palm quat wxyz 0.56, -0.18, 0.78, -0.21), pocket ~(0.00, -0.00, 0.61).
+    # The earlier fingers-down start (palm z 0.77, pocket ~0.2 m above the object) never learned to approach.
+    arm_default_pos: tuple[float, ...] = (0.3489, 0.3573, -0.2639, -2.1984, -0.4844, 2.1007, 1.2677)
     # Pad / palm points in each body frame, measured from the robot USD collision meshes
     # (franka_right_leap_long_finger_sensor.usd): the far-end centroid of each fingertip mesh (the tip extends
     # ~5 cm from the body origin) and the palm_lower mesh centroid. Order: fingertip, fingertip_2, fingertip_3, thumb.
