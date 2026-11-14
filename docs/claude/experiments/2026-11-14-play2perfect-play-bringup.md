@@ -37,3 +37,16 @@
   Reaching an object ~0.2-0.25 m away takes several seconds of sustained full-scale action against the arm action penalty (0.03 * |joint vel|).
 - Remaining untested candidates: object xy spawn vs hand (option 2), LEAP friction/contact offsets (option 3), and whether the slow arm speed (recipe) matters
   here (e.g. `action.dof_speed_scale` / `arm_moving_average`), which would deviate from the Play2Perfect recipe.
+
+## Variants at epoch ~550 (jobs 43255282 low spawn noise, 43255283 faster arm; 43255448 speed-scale 3.0 never started)
+- p2p_nrow (`env.reset.reset_position_noise_x/y=0.03`): rewards/step ~294, lifting_rew ~210, lift_bonus ~101, successes 0.
+- p2p_fast (`env.action.arm_moving_average=0.5`, ~5x arm speed): rewards/step ~277, lifting_rew ~197, lift_bonus ~100, successes 0.
+- Every variant (baseline, pad offsets, low noise, fast arm) plateaus at the same level, so none of those knobs is the limiting factor.
+- rollout_diag on the fast checkpoint (local, 24 envs): fingertip distance 0.19 -> 0.58 m (worse than baseline's 0.38), steady arm_vel ~0.19: the policy
+  drifts away from the object at a constant rate. Max lift up to 0.54 m on a few envs, min fingertip distance >= 0.08 m.
+- Correction: `lifting_rew` (~200) is mostly a constant baseline, not evidence of batting. `lifting_reward` uses `z_lift = 0.05 + z - init_z`, so an object at rest
+  earns 0.05 * 20 = 1.0 per step (~200 over ~330 steps). The informative signals are lift_bonus (fraction of episodes with a >10 cm rise: ~1/3), successes (0)
+  and the rollout diagnostics. Episodes average ~330 of 600 steps: early termination by `fall` (object z < 0.1, e.g. off the 0.475 x 0.4 m table).
+- Still open: why the policy moves away instead of approaching; object falling off the narrow table; whether early `fall` terminations dominate the
+  training signal; possible bug/mismatch in the Franka+LEAP action or observation path (e.g. hand joint ordering vs normalization, saturated outputs).
+  A scripted reach/grasp test (no policy) would separate env bugs from RL issues.
