@@ -76,3 +76,11 @@
   approach-and-close, and the task reward gives no gradient toward the pocket (distance-delta reward uses fingertip pads, not the pocket).
 - Ideas not tried: reward distance to the grasp pocket; longer training / more exploration (SAPG expl coefficients); curriculum starting with the object in the
   hand; comparing against SimToolReal's Kuka+Sharpa learning curve at the same epoch count to see how much earlier it separates from the plateau.
+
+## Long run (side-on start, default settings), job 43256465 `p2p_long`, epoch ~3000 (3 h)
+- Curves (2946 epochs): rewards/step 286 -> 302 (slow drift up), lifting_rew ~195, lift_bonus ~100-105, successes 0, all_goals_hit 0.
+- rollout_diag (local, epoch ~3000 checkpoint `logs/p2p_ckpt/long_ep3000.pth`): fingertip body-origin distance 0.24 -> 0.17 m by t=120, then holds 0.17-0.2;
+  hand_close ~0.75 (was ~0.5 at epoch 510); palm_obj ~0.18-0.2; max lift up to 0.55 m on a few envs, closest per-env fingertip distance 0.06-0.24 m.
+  So the policy now closes the hand and approaches a little, but still hovers ~17 cm away and never grasps.
+- Left running (48 h limit) since reward is still drifting up; re-check at ~10k epochs (checkpoints under
+  `logs/rl_games_sapg/0_play2perfect_sapg/0_2026-11-14_15-29-32/nn/` on klone).
