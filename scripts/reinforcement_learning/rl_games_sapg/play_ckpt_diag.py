@@ -55,7 +55,7 @@ def main(env_cfg, agent_cfg):
     player.reset()
     u = env.unwrapped
     obs = player.env_reset(player.env)
-    ft, lift_h, succ_h = [], [], []
+    ft, lift_h, succ_h, agh = [], [], [], []
     for t in range(args_cli.steps):
         act = player.get_action(obs, is_deterministic=args_cli.deterministic)
         obs, rew, done, info = player.env_step(player.env, act)
@@ -63,10 +63,11 @@ def main(env_cfg, agent_cfg):
         ft.append(u._curr_fingertip_distances.min(dim=1).values.mean().item())
         lift_h.append((z - u._object_init_z).mean().item())
         succ_h.append(u._successes.float().mean().item())
+        agh.append(float(u.extras.get('all_goals_hit_ratio', 0.0)))
         if (t + 1) % 100 == 0:
             k = lambda a: sum(a[-100:]) / 100
             print(f"[diag] step {t+1} minFtDist {k(ft):.3f} meanLift {k(lift_h):.3f} successes {k(succ_h):.3f} "
-                  f"lifted {u._lifted_object.float().mean().item():.2f}", flush=True)
+                  f"lifted {u._lifted_object.float().mean().item():.2f} allGoalsHit {k(agh):.3f}", flush=True)
     n = len(ft)
     print(f"[diag] SUMMARY steps {n} minFtDist {sum(ft)/n:.3f} meanLift {sum(lift_h)/n:.3f} successes {sum(succ_h)/n:.2f}", flush=True)
     env.close()
