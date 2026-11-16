@@ -11,4 +11,4 @@
 #SBATCH --output=/mmfs1/gscratch/weirdlab/will/UWLab/logs/slurm/%x-%j.out
 cd /mmfs1/gscratch/weirdlab/will/UWLab
 export EXTRA_APPTAINER_BINDS="--bind /gscratch/weirdlab/will/UWLab/pretrained:/workspace/pretrained"
-bash scripts/cluster/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/rl_games_sapg/play_ckpt_diag.py --headless --checkpoint /workspace/pretrained/play2perfect/play/model.pth --steps 1500 env.scene.num_envs=24 agent.params.config.expl_coef_block_size=4 2>&1 | grep -v -E 'WARNING|\[Warning\]' | tail -80"
+bash scripts/cluster/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/rl_games_sapg/play_ckpt_diag.py --headless --checkpoint /workspace/pretrained/play2perfect/play/model.pth --steps 1500 env.scene.num_envs=${NENV:-24} agent.params.config.expl_coef_block_size=${BLK:-4} 2>&1 | grep -v -E 'WARNING|\[Warning\]' | tail -80"
