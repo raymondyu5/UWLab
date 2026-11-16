@@ -12,6 +12,7 @@ p.add_argument("--which", choices=["ref", "port"], required=True)
 p.add_argument("--out", required=True)
 p.add_argument("--num_envs", type=int, default=8)
 p.add_argument("--steps", type=int, default=60)
+p.add_argument("--assembly", action="store_true", help="tight-insertion precise-assembly task instead of play")
 AppLauncher.add_app_launcher_args(p)
 args = p.parse_args()
 REF = "/home/willhuey/research/play2perfect_ref"
@@ -24,13 +25,13 @@ import isaaclab_tasks  # noqa
 from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
 
 if args.which == "ref":
-    import isaacsimenvs.tasks.play  # noqa  (registers)
-    task = "Isaacsimenvs-Play-Direct-v0"
+    import isaacsimenvs.tasks.play, isaacsimenvs.tasks.precise_assembly  # noqa  (registers)
+    task = "Isaacsimenvs-PreciseAssembly-Direct-v0" if args.assembly else "Isaacsimenvs-Play-Direct-v0"
     cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
     cfg.from_dict(yaml.safe_load(open(gym.spec(task).kwargs["env_cfg_yaml_entry_point"])))
 else:
     import uwlab_tasks  # noqa
-    task = "UW-KukaSharpa-Play2Perfect-Play-Direct-v0"
+    task = "UW-KukaSharpa-Play2Perfect-TightInsertion-Direct-v0" if args.assembly else "UW-KukaSharpa-Play2Perfect-Play-Direct-v0"
     cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
 cfg.scene.num_envs = args.num_envs
 cfg.seed = 42
