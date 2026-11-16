@@ -46,6 +46,9 @@ class PreciseAssemblyCfg:
     # derived insertion goals. Range is symmetric: yaw ~ U(-range, +range).
     # Default 0.0 keeps legacy behavior (identity hole quat).
     hole_yaw_range_deg: float = 0.0
+    # UWLab addition. > 0: resample the receptacle xy within hole_x/y_range so it is at least this far (m, xy) from the
+    # object's spawn position (best effort: the farthest of 16 candidates if none qualifies). 0 = reference behaviour.
+    hole_min_object_distance: float = 0.0
 
     goal_xy_obs_noise: float = 0.002
     # Per-episode yaw obs noise about world +Z applied to the observed goal

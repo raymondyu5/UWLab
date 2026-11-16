@@ -338,6 +338,19 @@ class PreciseAssemblyEnv(PlayEnv):
         self.hole_pos[env_ids, 1] = table_y + torch.empty(n, device=self.device).uniform_(
             hole_y_min, hole_y_max
         )
+        min_sep = float(pih_cfg.hole_min_object_distance)
+        if min_sep > 0.0:
+            # UWLab addition: keep the receptacle clear of where the object was just spawned. Of a few uniform
+            # candidates per env take the first at least min_sep (xy) from the object, else the farthest one.
+            num_cand = 16
+            obj_xy = (self.object.data.root_pos_w[env_ids] - env_origins)[:, 0:2]
+            lo = torch.tensor([table_x + hole_x_min, table_y + hole_y_min], device=self.device)
+            hi = torch.tensor([table_x + hole_x_max, table_y + hole_y_max], device=self.device)
+            cand = lo + (hi - lo) * torch.rand(n, num_cand, 2, device=self.device)
+            dist = (cand - obj_xy.unsqueeze(1)).norm(dim=-1)
+            ok = dist >= min_sep
+            pick = torch.where(ok.any(dim=1), ok.float().argmax(dim=1), dist.argmax(dim=1))
+            self.hole_pos[env_ids, 0:2] = cand[torch.arange(n, device=self.device), pick]
         self.hole_pos[env_ids, 2] = table_top_z + self._pih_hole_z_offset
         if is_random_goal.any():
             rg_ids = env_ids[is_random_goal]

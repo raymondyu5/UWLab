@@ -56,6 +56,10 @@ class KukaSharpaNeedleArcEnvCfg(KukaSharpaAssemblyEnvCfg):
         super().__post_init__()
         self.precise_assembly.problem = "needle_arc"
         self.precise_assembly.enable_retract = False
+        # Keep the 150 x 80 mm pad on the table (table half-length 0.2375) and away from the needle's spawn
+        # (needle reach ~0.13 m from its origin): otherwise the needle often starts on the pad or off the edge.
+        self.precise_assembly.hole_x_range = (-0.16, 0.16)
+        self.precise_assembly.hole_min_object_distance = 0.18
 
 
 @configclass
