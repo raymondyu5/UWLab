@@ -15,9 +15,14 @@ parser.add_argument("--task", type=str, default="UW-KukaSharpa-Play2Perfect-Play
 parser.add_argument("--checkpoint", type=str, required=True)
 parser.add_argument("--steps", type=int, default=1500)
 parser.add_argument("--deterministic", action="store_true")
+parser.add_argument("--video", action="store_true", help="record an mp4 of the rollout (enables cameras)")
+parser.add_argument("--video_length", type=int, default=600, help="frames (policy steps) to record")
+parser.add_argument("--video_dir", type=str, default="logs/play_ckpt_videos")
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
 sys.argv = [sys.argv[0]] + hydra_args
+if args_cli.video:
+    args_cli.enable_cameras = True
 simulation_app = AppLauncher(args_cli).app
 
 import gymnasium as gym
@@ -36,7 +41,10 @@ def main(env_cfg, agent_cfg):
     cfgp["num_actors"] = env_cfg.scene.num_envs
     cfgp["full_experiment_name"] = "0_play_ckpt_diag"
     cfgp["train_dir"] = "/tmp/play_ckpt_diag"
-    env = gym.make(args_cli.task, cfg=env_cfg)
+    env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
+    if args_cli.video:
+        env = gym.wrappers.RecordVideo(env, video_folder=args_cli.video_dir, step_trigger=lambda step: step == 0,
+                                       video_length=args_cli.video_length, disable_logger=True)
     register_rlgames_env(env, rl_device=cfgp["device"], clip_obs=float(agent_cfg["params"]["env"].get("clip_observations", math.inf)),
                          clip_actions=float(agent_cfg["params"]["env"].get("clip_actions", math.inf)))
     runner = Runner(MultiObserver([EnvStatsAlgoObserver()]))
