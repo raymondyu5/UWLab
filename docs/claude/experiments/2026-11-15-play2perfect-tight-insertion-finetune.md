@@ -39,3 +39,9 @@
 | 23.6k | 5826 | 1.65 | 82.2% |
 - Plateaued at ~82-84% full insertion (both goals: pre-insert and final, tolerance 0.01 m scaled) after a ~8k-epoch flat period (all_goals_hit 1-2%) then a rapid rise between epochs ~8k and ~19k.
 - Caveats: `all_goals_hit` is the env's training-time success flag (stochastic policy, training randomization), not a separate deterministic eval; no eval against the released tight_insertion assembly checkpoint yet.
+
+## Follow-up (2026-11-16): stop, deterministic eval, video
+- Stopped the local run after epoch ~48,000 (plateau ~84-85% all_goals_hit, rewards/step ~5.9k). Curve: logs/plots/tight_insertion_curve.png. Checkpoint: `.../nn/last_0_kuka_tight_insertion_sapg_ep_48000_rew_5996.126.pth`.
+- Deterministic eval (192 envs, 1500 steps, `play_ckpt_diag.py --deterministic`): all_goals_hit ~0.82-0.86 from step 500 on (matches training); mean successes ~0.2/step.
+- Video: `play_ckpt_diag.py --video` now records with a TiledCamera into logs/play_ckpt_videos/<dir>/rollout.mp4 (env 0). The old RecordVideo/replicator crash ("Unable to write from unknown dtype") was numpy 2.x vs the omni.graph binaries (built for numpy 1): run with numpy 1.26.4 on PYTHONPATH (`~/research/play2perfect_ref/np1`, installed via `uv pip install --target`), venv untouched.
+- Run long jobs via `systemd-run --user -p MemoryMax=22G -p MemorySwapMax=0 ...`: a host OOM earlier killed the terminal (job shared its cgroup) and the Claude session.
