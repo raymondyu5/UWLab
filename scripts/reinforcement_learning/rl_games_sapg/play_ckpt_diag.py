@@ -19,6 +19,8 @@ parser.add_argument("--video", action="store_true", help="record an mp4 of the r
 parser.add_argument("--video_length", type=int, default=600, help="frames (policy steps) to record")
 parser.add_argument("--cam_eye", type=float, nargs=3, default=(0.5, -1.5, 1.2))
 parser.add_argument("--cam_target", type=float, nargs=3, default=(0.0, 0.4, 0.5))
+parser.add_argument("--render_mode", default="balanced")
+parser.add_argument("--aa", default="FXAA")
 parser.add_argument("--video_dir", type=str, default="logs/play_ckpt_videos")
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
@@ -55,8 +57,8 @@ def main(env_cfg, agent_cfg):
         y = torch.linalg.cross(torch.tensor([0.0, 0.0, 1.0]), f); y = y / y.norm()
         z = torch.linalg.cross(f, y)
         rot = tuple(quat_from_matrix(torch.stack([f, y, z], dim=1)).tolist())
-        env_cfg.sim.render.rendering_mode = "quality"  # task cfg uses performance + AA off (speckled video)
-        env_cfg.sim.render.antialiasing_mode = "TAA"
+        env_cfg.sim.render.rendering_mode = args_cli.render_mode  # task cfg uses performance + AA off (speckled video)
+        env_cfg.sim.render.antialiasing_mode = args_cli.aa
         env_cfg.scene.video_cam = TiledCameraCfg(
             prim_path="{ENV_REGEX_NS}/VideoCam", update_period=0.0, height=720, width=1280, data_types=["rgb"],
             spawn=sim_utils.PinholeCameraCfg(focal_length=24.0, horizontal_aperture=20.955, clipping_range=(0.05, 20.0)),
