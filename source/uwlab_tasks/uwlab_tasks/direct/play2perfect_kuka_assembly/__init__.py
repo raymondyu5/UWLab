@@ -1,0 +1,24 @@
+# Copyright (c) 2024-2026, The UW Lab Project Developers. (https://github.com/uw-lab/UWLab/blob/main/CONTRIBUTORS.md).
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+"""Play2Perfect Stage-2 precise assembly (tight insertion, L-peg 0.5 mm) on Kuka iiwa14 + Sharpa, finetuned from the play policy.
+
+Vendored from play2perfect (MIT, see ../play2perfect_kuka/LICENSE.play2perfect). Only the tight-insertion problem is included.
+"""
+
+import gymnasium as gym
+
+from . import agents
+
+gym.register(
+    id="UW-KukaSharpa-Play2Perfect-TightInsertion-Direct-v0",
+    entry_point=f"{__name__}.precise_assembly_env:PreciseAssemblyEnv",
+    order_enforce=False,
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.play2perfect_kuka_assembly_cfg:KukaSharpaAssemblyEnvCfg",
+        "rl_games_sapg_cfg_entry_point": f"{agents.__name__}:rl_games_sapg_cfg.yaml",
+    },
+)
