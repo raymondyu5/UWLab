@@ -32,5 +32,9 @@
 - Local result (5090, 24 envs, 1500 steps): first 200 steps match the reference run exactly (minFtDist 0.163 -> 0.062, lift -0.072 -> 0.006); summary
   minFtDist 0.067 m, meanLift 0.066 m, successes ~2.1 (mean over the ramp; 3-3.5 by step 1000-1500). Same behaviour as the unmodified reference.
 
+- **Container (klone, L40) result, job 43277727** (`scripts/cluster/play2perfect_kuka_ckpt.sbatch`, log `logs/slurm/p2p_kuka_ckpt-43277727.out` on klone):
+  same task/runner/checkpoint inside the UWLab Apptainer image. Step 100 identical (0.163 / -0.072); summary over 1500 steps minFtDist 0.071 m, meanLift 0.032 m,
+  successes ~2.5 (4.5 by step 1500). Differences from the local run are sim/RNG noise (different GPU, 24 envs).
+
 ## Next
 - Diff the reference env against our Franka+LEAP port (obs/reward/goal volume/reach pose/object spawn) to find why Franka runs do not learn.
