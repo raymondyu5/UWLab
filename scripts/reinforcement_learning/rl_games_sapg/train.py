@@ -22,6 +22,8 @@ parser.add_argument("--agent", type=str, default="rl_games_sapg_cfg_entry_point"
 parser.add_argument("--num_envs", type=int, default=None, help="Override env.scene.num_envs.")
 parser.add_argument("--seed", type=int, default=None, help="Override agent seed.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Checkpoint to resume from.")
+parser.add_argument("--checkpoint_load_mode", type=str, choices=("resume", "weights"), default="resume",
+                    help="resume restores optimizer/rollout/env state; weights starts fresh from the model weights (finetuning).")
 parser.add_argument("--max_iterations", type=int, default=None, help="Override max epochs.")
 parser.add_argument("--wandb_activate", action="store_true", default=False, help="Log to Weights & Biases.")
 parser.add_argument("--wandb_project", type=str, default=None)
@@ -90,7 +92,7 @@ def main(env_cfg, agent_cfg: dict):
     env = gym.make(args_cli.task, cfg=env_cfg)
     register_rlgames_env(env, rl_device=rl_device, clip_obs=clip_obs, clip_actions=clip_actions)
 
-    if args_cli.checkpoint is not None:
+    if args_cli.checkpoint is not None and args_cli.checkpoint_load_mode == "resume":
         agent_cfg["params"]["load_checkpoint"] = True
         agent_cfg["params"]["load_path"] = args_cli.checkpoint
 
@@ -111,6 +113,7 @@ def main(env_cfg, agent_cfg: dict):
     run_args = {"train": True, "play": False}
     if args_cli.checkpoint is not None:
         run_args["checkpoint"] = args_cli.checkpoint
+        run_args["checkpoint_load_mode"] = args_cli.checkpoint_load_mode
     runner.run(run_args)
     env.close()
 
