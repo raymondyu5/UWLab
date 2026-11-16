@@ -41,3 +41,12 @@ A rigid stand-in for driving a suture needle through tissue, built on the Play2P
 - Whether the Kuka can reach the whole 131 deg stitch with a stable grasp is unknown; pad yaw is fixed (handle towards the robot).
 - The needle can still tumble after spawning (random orientation, dropped) and reach the pad or the table edge; only the spawn positions are separated.
 - The policy-facing object scale is the handle box only (the arc is ignored, like the L-peg's tab).
+
+## Coarser-needle test (same day): no valid measurement
+- Tried 9 arc segments (20 deg each, one tapered tip segment; analytic clearance check still 0 penetration, slots 1 mm longer). The 3072-env probe was OOM-killed after
+  2 epochs (`logs/smoke/needle_arc_probe3072_seg9.log`): three ManiSkill `icl_transformer.py` jobs (not part of this work) had started at 15:41 and were using ~8.7 GB
+  host RAM and ~9 GB GPU at 98% utilisation; swap was full.
+- The GPU already showed 3.3 GB / 79% utilisation from another process before any of today's probes, so the earlier 18-segment number (29-33k step fps vs 132k for
+  tight insertion) was also measured on a shared GPU and is not a clean comparison. Whether the needle task is intrinsically slower is still open.
+- Code left at 18 segments (the configuration checked in sim). To redo: set `ARC_SEGMENTS`/`TIP_TAPER` in `geometry.py`, rerun `make_needle_arc_assets.py`, and probe
+  TightInsertion and NeedleArc back to back on an idle GPU.
