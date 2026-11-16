@@ -36,5 +36,11 @@
   same task/runner/checkpoint inside the UWLab Apptainer image. Step 100 identical (0.163 / -0.072); summary over 1500 steps minFtDist 0.071 m, meanLift 0.032 m,
   successes ~2.5 (4.5 by step 1500). Differences from the local run are sim/RNG noise (different GPU, 24 envs).
 
-## Next
+## Numeric observation comparison (reference env vs UWLab port)
+- `scripts/play2perfect_ref/obs_dump.py` (+ `obs_compare.py`): both envs, 8 envs, `cfg.seed=42`, same scripted random actions (torch Generator seed 123, scale 0.5),
+  dump policy (8x140) and critic (8x162) obs plus reward at steps 0/1/5/20/40/60. Run locally (5090); outputs `logs/obs_{ref,port}.npz`, `logs/obs_compare.txt`.
+- Result: max|diff| = 0.0 for every tensor (policy, critic, reward) at every step. Sanity: data is non-trivial (all 1120 policy_0 entries non-zero, std 0.56,
+  obs move 0.29 mean over 60 steps, envs differ by up to 4.3). So the port reproduces the reference env bit-for-bit on the same seed and reset.
+
+## Follow-up (separate task, not part of this goal)
 - Diff the reference env against our Franka+LEAP port (obs/reward/goal volume/reach pose/object spawn) to find why Franka runs do not learn.
