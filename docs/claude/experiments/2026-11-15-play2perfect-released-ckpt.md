@@ -36,6 +36,12 @@
   same task/runner/checkpoint inside the UWLab Apptainer image. Step 100 identical (0.163 / -0.072); summary over 1500 steps minFtDist 0.071 m, meanLift 0.032 m,
   successes ~2.5 (4.5 by step 1500). Differences from the local run are sim/RNG noise (different GPU, 24 envs).
 
+## 64-env verification (klone container, L40, 1500 steps each)
+- Job 43277884: 64 envs, `expl_coef_block_size=64` (one SAPG block): minFtDist 0.065 m, meanLift 0.064 m, successes ~2.6 mean (5.0 at step 1500), lifted ~0.65.
+- Job 43277885: 66 envs, block 11 (the 6 blocks the checkpoint was trained with; 64 is not divisible by 6): minFtDist 0.062 m, meanLift 0.073 m, successes ~2.8 mean
+  (6.0 at step 1500), lifted ~0.7. Logs `logs/slurm/p2p_k64-43277884.out`, `p2p_k66-43277885.out` on klone.
+- Consistent with the 24-env runs: fingertips ~6 cm from the object, objects lifted, goals hit repeatedly.
+
 ## Numeric observation comparison (reference env vs UWLab port)
 - `scripts/play2perfect_ref/obs_dump.py` (+ `obs_compare.py`): both envs, 8 envs, `cfg.seed=42`, same scripted random actions (torch Generator seed 123, scale 0.5),
   dump policy (8x140) and critic (8x162) obs plus reward at steps 0/1/5/20/40/60. Run locally (5090); outputs `logs/obs_{ref,port}.npz`, `logs/obs_compare.txt`.
