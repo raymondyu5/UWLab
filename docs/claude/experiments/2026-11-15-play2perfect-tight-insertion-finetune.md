@@ -21,4 +21,21 @@
   (31 GB host RAM is the limit; ~1.3 GB per extra 1536 envs, so 6144 was not tried).
 - Real run: `NENV=3072 scripts/play2perfect_ref/finetune_local.sh` (6 blocks x 512, minibatch 12288), detached; log `logs/tight_insertion_local.log`,
   checkpoints `logs/rl_games_sapg/0_kuka_tight_insertion_sapg/<run>/nn/` (save every 3000 epochs, ~22 min each at ~0.44 s/epoch).
-- Results: see below (to be filled in as the run progresses).
+- Run dir: `logs/rl_games_sapg/0_kuka_tight_insertion_sapg/0_2026-11-15_19-38-47/` (nn/ checkpoints incl. periodic `last_*_ep_*` every 3000 epochs, summaries/ tensorboard). ~0.66 s/epoch, ~74k fps overall.
+
+## Results (training curves, 3072 envs, ~4.9 h, epoch 23.6k; `scripts/cluster/simtoolreal_tb_summary.py`)
+| epoch | rewards/step | episode successes (goals/episode) | all_goals_hit (full insertion) |
+|---|---|---|---|
+| ~60 | 544 | 0.51 | 0.8% |
+| 2.2k | 892 | 0.80 | 1.6% |
+| 5.9k | 934 | 0.82 | 1.3% |
+| 8.5k | 1084 | 0.87 | 4.4% |
+| 10.6k | 1976 | 1.03 | 20.4% |
+| 12.7k | 3512 | 1.31 | 45.4% |
+| 14.9k | 4569 | 1.46 | 62.4% |
+| 17.0k | 5036 | 1.54 | 69.6% |
+| 19.2k | 5590 | 1.64 | 79.4% |
+| 21.4k | 5808 | 1.68 | 83.6% |
+| 23.6k | 5826 | 1.65 | 82.2% |
+- Plateaued at ~82-84% full insertion (both goals: pre-insert and final, tolerance 0.01 m scaled) after a ~8k-epoch flat period (all_goals_hit 1-2%) then a rapid rise between epochs ~8k and ~19k.
+- Caveats: `all_goals_hit` is the env's training-time success flag (stochastic policy, training randomization), not a separate deterministic eval; no eval against the released tight_insertion assembly checkpoint yet.
