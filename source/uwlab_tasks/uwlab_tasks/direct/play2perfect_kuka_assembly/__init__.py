@@ -3,9 +3,9 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Play2Perfect Stage-2 precise assembly (tight insertion, L-peg 0.5 mm) on Kuka iiwa14 + Sharpa, finetuned from the play policy.
+"""Play2Perfect Stage-2 precise assembly (tight insertion L-peg 0.5 mm; FurnitureBench leg screwing) on Kuka iiwa14 + Sharpa, finetuned from the play policy.
 
-Vendored from play2perfect (MIT, see ../play2perfect_kuka/LICENSE.play2perfect). Only the tight-insertion problem is included.
+Vendored from play2perfect (MIT, see ../play2perfect_kuka/LICENSE.play2perfect). Included problems: tight_insertion, screwing (FurnitureBench square-table leg), screwing_sparse.
 """
 
 import gymnasium as gym
@@ -22,3 +22,15 @@ gym.register(
         "rl_games_sapg_cfg_entry_point": f"{agents.__name__}:rl_games_sapg_cfg.yaml",
     },
 )
+
+for _task, _cfg in (("Screwing", "KukaSharpaScrewingEnvCfg"), ("ScrewingSparse", "KukaSharpaScrewingSparseEnvCfg")):
+    gym.register(
+        id=f"UW-KukaSharpa-Play2Perfect-{_task}-Direct-v0",
+        entry_point=f"{__name__}.precise_assembly_env:PreciseAssemblyEnv",
+        order_enforce=False,
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{__name__}.play2perfect_kuka_assembly_cfg:{_cfg}",
+            "rl_games_sapg_cfg_entry_point": f"{agents.__name__}:rl_games_sapg_cfg.yaml",
+        },
+    )

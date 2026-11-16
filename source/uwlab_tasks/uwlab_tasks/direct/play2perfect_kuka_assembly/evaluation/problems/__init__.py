@@ -134,6 +134,7 @@ PROBLEM_REGISTRY: Dict[str, Problem] = {}
 # each one's __init__.py imports its `problems` module for the side effect of
 # populating PROBLEM_REGISTRY.
 from . import peg               # noqa: E402, F401  (only the tight-insertion peg is vendored here)
+from . import furniture_bench   # noqa: E402, F401  (square_table one_leg: screw a table leg into the top)
 
 
 # The data-driven registration above populates PROBLEM_REGISTRY with every
@@ -146,6 +147,11 @@ import dataclasses as _dc  # noqa: E402
 # branded public name -> internal registry key produced by the registration code
 _RELEASED_PROBLEMS = {
     "tight_insertion": "Lpeg_matchedmass.tol0p5mm",
+    # Reference release: lead-in + a waypoint every 0.25 turn over 2 turns + final (10 subgoals).
+    "screwing": "furniture_bench.one_leg_matchedmass_sdf_hybrid_super_dense",
+    # UWLab addition (not a released problem): same parts, only lead-in + final (2 subgoals), i.e. no
+    # screw-phase guidance. The threads still have to be screwed to reach the final pose.
+    "screwing_sparse": "furniture_bench.one_leg_matchedmass_sdf_hybrid_sparse",
 }
 
 _missing = [k for k in _RELEASED_PROBLEMS.values() if k not in PROBLEM_REGISTRY]
@@ -167,7 +173,10 @@ PROBLEM_REGISTRY.update(_branded)
 DEFAULT_INSERTION_SUCCESS_TOLERANCE = 0.01
 
 # Per-problem insertion tolerances that differ from the default.
-_INSERTION_SUCCESS_TOLERANCES = {}
+_INSERTION_SUCCESS_TOLERANCES = {
+    "screwing": 0.005,
+    "screwing_sparse": 0.005,
+}
 for _name, _tol in _INSERTION_SUCCESS_TOLERANCES.items():
     PROBLEM_REGISTRY[_name] = _dc.replace(
         PROBLEM_REGISTRY[_name], insertion_success_tolerance=_tol

@@ -24,3 +24,21 @@ class KukaSharpaAssemblyEnvCfg(PreciseAssemblyEnvCfg):
         super().__post_init__() if hasattr(super(), "__post_init__") else None
         with open(_YAML) as f:
             self.from_dict(yaml.safe_load(f) or {})
+
+
+@configclass
+class KukaSharpaScrewingEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """FurnitureBench square-table leg screwed into the table top (reference problem ``screwing``, 10 subgoals)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "screwing"
+
+
+@configclass
+class KukaSharpaScrewingSparseEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Same parts as ``screwing`` but only the lead-in and final subgoals (no per-quarter-turn waypoints)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "screwing_sparse"
