@@ -55,8 +55,10 @@ def main(env_cfg, agent_cfg):
         y = torch.linalg.cross(torch.tensor([0.0, 0.0, 1.0]), f); y = y / y.norm()
         z = torch.linalg.cross(f, y)
         rot = tuple(quat_from_matrix(torch.stack([f, y, z], dim=1)).tolist())
+        env_cfg.sim.render.rendering_mode = "quality"  # task cfg uses performance + AA off (speckled video)
+        env_cfg.sim.render.antialiasing_mode = "TAA"
         env_cfg.scene.video_cam = TiledCameraCfg(
-            prim_path="{ENV_REGEX_NS}/VideoCam", update_period=0.0, height=480, width=640, data_types=["rgb"],
+            prim_path="{ENV_REGEX_NS}/VideoCam", update_period=0.0, height=720, width=1280, data_types=["rgb"],
             spawn=sim_utils.PinholeCameraCfg(focal_length=24.0, horizontal_aperture=20.955, clipping_range=(0.05, 20.0)),
             offset=TiledCameraCfg.OffsetCfg(pos=tuple(args_cli.cam_eye), rot=rot, convention="world"))
     env = gym.make(args_cli.task, cfg=env_cfg)
