@@ -14,9 +14,9 @@ NENV=${NENV:-64}
 export EXTRA_APPTAINER_BINDS="--bind /gscratch/weirdlab/will/explorations/play2perfect:/workspace/p2p:ro --bind /gscratch/weirdlab/will/UWLab/pretrained:/workspace/pretrained"
 bash scripts/cluster/run_in_container.sh "
 export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OMNI_KIT_ACCEPT_EULA=YES ACCEPT_EULA=Y
-python -c 'import isaaclab,sys;print(\"isaaclab\",isaaclab.__file__)'
-pip install --quiet --target /workspace/uwlab/outputs/p2p_deps yourdfpy trimesh viser 'gym==0.23.1' termcolor tyro 2>&1 | tail -3
+./uwlab.sh -p -c 'import isaaclab,sys;print(\"isaaclab\",isaaclab.__file__)'
+./uwlab.sh -p -m pip install --quiet --target /workspace/uwlab/outputs/p2p_deps yourdfpy trimesh viser 'gym==0.23.1' termcolor tyro 2>&1 | tail -3
 export PYTHONPATH=/workspace/p2p:/workspace/p2p/rl_games:/workspace/uwlab/outputs/p2p_deps:\$PYTHONPATH
 mkdir -p /workspace/uwlab/outputs/p2p_ref && cd /workspace/uwlab/outputs/p2p_ref
-python /workspace/p2p/isaacsimenvs/train.py --task Isaacsimenvs-Play-Direct-v0 --agent rl_games_cfg_entry_point --headless --test --checkpoint /workspace/pretrained/play2perfect/play/model.pth env.scene.num_envs=$NENV 2>&1 | grep -v -E 'WARNING|\[Warning\]' | tail -150
+./uwlab.sh -p /workspace/p2p/isaacsimenvs/train.py --task Isaacsimenvs-Play-Direct-v0 --agent rl_games_cfg_entry_point --headless --test --checkpoint /workspace/pretrained/play2perfect/play/model.pth env.scene.num_envs=$NENV 2>&1 | grep -v -E 'WARNING|\[Warning\]' | tail -150
 "
