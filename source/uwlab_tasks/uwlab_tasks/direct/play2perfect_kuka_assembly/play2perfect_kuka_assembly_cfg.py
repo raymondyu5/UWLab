@@ -42,3 +42,26 @@ class KukaSharpaScrewingSparseEnvCfg(KukaSharpaAssemblyEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.precise_assembly.problem = "screwing_sparse"
+
+
+@configclass
+class KukaSharpaNeedleArcEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Curved needle driven along its arc through a slotted pad (UWLab task; pre-insert + 6 subgoals along the arc).
+
+    Retract is off: the task ends holding the needle with its tip out of the exit slot. Released there, the
+    needle would not stay at the goal pose (the handle overhangs the pad), which the retract check requires.
+    """
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "needle_arc"
+        self.precise_assembly.enable_retract = False
+
+
+@configclass
+class KukaSharpaNeedleArcSparseEnvCfg(KukaSharpaNeedleArcEnvCfg):
+    """Same as ``needle_arc`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "needle_arc_sparse"

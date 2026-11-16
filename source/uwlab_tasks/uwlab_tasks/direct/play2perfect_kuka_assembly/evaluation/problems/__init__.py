@@ -135,6 +135,7 @@ PROBLEM_REGISTRY: Dict[str, Problem] = {}
 # populating PROBLEM_REGISTRY.
 from . import peg               # noqa: E402, F401  (only the tight-insertion peg is vendored here)
 from . import furniture_bench   # noqa: E402, F401  (square_table one_leg: screw a table leg into the top)
+from . import needle_arc        # noqa: E402, F401  (UWLab addition: curved needle through a slotted pad)
 
 
 # The data-driven registration above populates PROBLEM_REGISTRY with every
@@ -153,6 +154,15 @@ _RELEASED_PROBLEMS = {
     # screw-phase guidance. The threads still have to be screwed to reach the final pose.
     "screwing_sparse": "furniture_bench.one_leg_matchedmass_sdf_hybrid_sparse",
 }
+
+# UWLab additions whose assets are generated locally (scripts/play2perfect_ref/make_needle_arc_assets.py):
+# exposed only when present, so a missing gitignored asset does not break the other tasks.
+for _public, _internal in (
+    ("needle_arc", "needle_arc.tol1mm_dense"),         # pre-insert + 6 subgoals along the arc
+    ("needle_arc_sparse", "needle_arc.tol1mm_sparse"),  # pre-insert + final only
+):
+    if _internal in PROBLEM_REGISTRY:
+        _RELEASED_PROBLEMS[_public] = _internal
 
 _missing = [k for k in _RELEASED_PROBLEMS.values() if k not in PROBLEM_REGISTRY]
 if _missing:
