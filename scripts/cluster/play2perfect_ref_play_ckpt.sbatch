@@ -18,5 +18,5 @@ export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OMNI_KIT_ACCEPT_EULA=YES ACC
 ./uwlab.sh -p -m pip install --quiet --target /workspace/uwlab/outputs/p2p_deps yourdfpy trimesh viser 'gym==0.23.1' termcolor tyro 2>&1 | tail -3
 export PYTHONPATH=/workspace/p2p:/workspace/p2p/rl_games:/workspace/uwlab/outputs/p2p_deps:\$PYTHONPATH
 mkdir -p /workspace/uwlab/outputs/p2p_ref && cd /workspace/uwlab/outputs/p2p_ref
-./uwlab.sh -p /workspace/p2p/isaacsimenvs/train.py --task Isaacsimenvs-Play-Direct-v0 --agent rl_games_cfg_entry_point --headless --test --checkpoint /workspace/pretrained/play2perfect/play/model.pth env.scene.num_envs=$NENV 2>&1 | grep -v -E 'WARNING|\[Warning\]' | tail -150
+./uwlab.sh -p /workspace/p2p/isaacsimenvs/train.py --task Isaacsimenvs-Play-Direct-v0 --agent rl_games_sapg_cfg_entry_point --headless --test --checkpoint /workspace/pretrained/play2perfect/play/model.pth env.scene.num_envs=$NENV agent.params.config.expl_coef_block_size=$NENV 2>&1 | grep -v -E 'WARNING|\[Warning\]' | tail -150
 "
