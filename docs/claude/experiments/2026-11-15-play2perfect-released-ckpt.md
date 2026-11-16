@@ -1,0 +1,25 @@
+# Released Play2Perfect Kuka+Sharpa play checkpoint, run in UWLab's Isaac Lab (2026-11-15)
+
+**Result: the released checkpoint loads and works in our local Isaac Sim 5.1 / Isaac Lab 0.54 (UWLab's `_isaaclab`) with the unmodified reference code. No porting needed.**
+
+## What was run
+- Reference repo (read-only copy of `/gscratch/weirdlab/will/explorations/play2perfect`) at `~/research/play2perfect_ref/repo`; checkpoint `pretrained/play/model.pth` (HF `Kushal20/play2perfect-checkpoints`, no config.yaml).
+- Task `Isaacsimenvs-Play-Direct-v0`, agent `rl_games_sapg_cfg_entry_point`, `--test`, 24 envs, `expl_coef_block_size=4` (6 blocks), local venv `~/.venvs/uwlab`, RTX 5090.
+- Extra deps (yourdfpy, viser, tyro, termcolor) installed to `~/research/play2perfect_ref/deps` via `uv pip --target`, not into the venv.
+- Scripts: `scripts/play2perfect_ref/run_diag.sh` + `diag_wrapper.py` (hooks `log_step_metrics` at `gym.make` time; reference code untouched). Log: `~/research/play2perfect_ref/run/diag2.log`.
+
+## Gotchas found (why earlier klone attempts failed)
+- Checkpoint is a SAPG policy (`coef_cond` sigma, `extra_params` (6,32), obs 140, actions 29, LSTM input 172 = 140 + 32). PPO cfg (`rl_games_cfg_entry_point`) is wrong; use the SAPG cfg and set `expl_coef_block_size = num_envs / 6`.
+- Must run with cwd = repo root (asset URDF paths are relative: `assets/urdf/...`).
+- In the container, bare `python` is not on PATH: use `./uwlab.sh -p`. (Container route was not completed; klone job 43276843 cancelled once local worked.)
+- Scene creation takes ~30 s to ~5 min (asset spawning), then steps fast.
+
+## Behaviour (3000 policy steps, 24 envs, averaged over 100-step windows)
+- Closest-fingertip to object distance: ~0.066 m mean (0.16 at the first 100 steps, ~0.06 after).
+- Mean object lift: ~0.063 m; fraction of envs that have lifted the object: ~0.67.
+- Successes (consecutive goals hit per env): ~4 mean (3-6.6 range).
+- Compare our Franka+LEAP Play2Perfect runs: successes 0, fingertip distance 0.18 -> 0.38 m (withdrawing), no grasp.
+
+## Next
+- Use this as the reference to compare observation/reward/reset against the Franka port (goal volume, reach pose, object spawn), or distill/transfer.
+- Long run 43256465 was cancelled at ~25 h (no learning), checkpoints remain on klone.
