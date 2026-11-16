@@ -23,9 +23,21 @@ A rigid stand-in for driving a suture needle through tissue, built on the Play2P
 - Video of the released play ckpt on `NeedleArc` (6 envs, 300 steps, deterministic): `logs/play_ckpt_videos/needle_arc_playckpt/rollout.mp4`. Pad, slots, needle and
   goal marker render as designed; the hand reaches the handle but nothing is lifted in 300 steps (successes 0, min fingertip distance 0.06-0.07 m).
 
+## Follow-up (same day): sim path check, spawn separation, throughput probe
+- `scripts/play2perfect_ref/needle_arc_sim_check.py` (12 envs; needle teleported to 41 stitch angles, 2 physics steps each; logs `logs/smoke/needle_arc_sim_check*.log`):
+  - nominal path: horizontal displacement max 0.12 mm, mean 0.02 mm; total displacement 2.0 mm = the free-fall of the lifted control group (2.0-2.4 mm). No solver push-out.
+  - path shifted 3 mm / 5 mm along the pad's y (2 / 4 mm into the slot wall): pushed sideways at every in-pad angle (0.1-1.7 mm and 0.2-17 mm mean after 2 steps; the
+    solver removes the overlap over several steps), with ejections up to 45 mm. So the slots do constrain the needle.
+  - released (no hand) for 1 s: moves 62 mm at mid-stitch and 28 mm / 18 deg at the final pose. This is why retract is disabled.
+- Spawn separation: new opt-in `precise_assembly.hole_min_object_distance` (0 = reference behaviour, used by all other tasks). Needle tasks use 0.18 m and
+  `hole_x_range` +-0.16; measured pad-to-needle spawn distance min 0.184, mean 0.206 m over 12 envs.
+- Throughput probe (`NENV=3072 ITERS=30 TASK=NeedleArc`, log `logs/smoke/needle_arc_probe3072.log`): runs, but sim step is ~29-33k fps vs ~132k for tight insertion
+  at the same env count (total ~24k vs ~80k). GPU 10.7 GB, host RAM min available 2.8 GB (tight insertion: 4.4 GB). Cause not diagnosed; the needle has 19 collision
+  boxes and the pad 7, against 2 and 5 for the L-peg task, which is the first thing to test (fewer, longer arc segments).
+  At this speed a 20k-epoch finetune would take roughly 4-5x the tight-insertion run's time.
+
 ## Not checked / known issues
-- No physics check that the needle can be driven through the slots in sim (only the analytic clearance check and the box-primitive URDFs).
+- The sim check teleports the needle; nothing has yet pushed it through the slots with contact forces (friction, jamming under a real grasp are untested).
 - Whether the Kuka can reach the whole 131 deg stitch with a stable grasp is unknown; pad yaw is fixed (handle towards the robot).
-- The needle spawns with a random orientation anywhere within +-0.1 m of the table centre and the pad within x +-0.19, y +-0.1 m, as in tight insertion, so the
-  needle sometimes starts on the pad or hanging over the table edge (seen in the video).
+- The needle can still tumble after spawning (random orientation, dropped) and reach the pad or the table edge; only the spawn positions are separated.
 - The policy-facing object scale is the handle box only (the arc is ignored, like the L-peg's tab).
