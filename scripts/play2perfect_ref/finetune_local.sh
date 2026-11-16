@@ -10,4 +10,4 @@ CKPT=${CKPT:-/home/willhuey/research/play2perfect_ref/pretrained/play/model.pth}
 ./uwlab.sh -p scripts/reinforcement_learning/rl_games_sapg/train.py --task UW-KukaSharpa-Play2Perfect-TightInsertion-Direct-v0 \
   --headless $ITERS --checkpoint $CKPT --checkpoint_load_mode weights \
   env.scene.num_envs=$NENV agent.params.config.expl_coef_block_size=$BLK \
-  agent.params.config.minibatch_size=$MB agent.params.config.central_value_config.minibatch_size=$MB
+  agent.params.config.minibatch_size=$MB agent.params.config.central_value_config.minibatch_size=$MB "$@"
