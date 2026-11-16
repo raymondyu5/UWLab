@@ -20,6 +20,17 @@
 - Successes (consecutive goals hit per env): ~4 mean (3-6.6 range).
 - Compare our Franka+LEAP Play2Perfect runs: successes 0, fingertip distance 0.18 -> 0.38 m (withdrawing), no grasp.
 
+## Port into UWLab's task layout (stage 3), commits 90d633c onward
+- New task `UW-KukaSharpa-Play2Perfect-Play-Direct-v0`: `source/uwlab_tasks/uwlab_tasks/direct/play2perfect_kuka/` (vendored reference `tasks/play`: `play_env.py`,
+  `play_env_cfg.py`, `robots.py`, `utils/`; MIT licence file included; `pose_viewer.py` not vendored). `KukaSharpaPlayEnvCfg` bakes in `cfg/Play.yaml`
+  (the reference's task overlay) via `__post_init__`; asset paths derive from the repo root. SAPG yaml `agents/rl_games_sapg_cfg.yaml` (identical to the reference's
+  apart from the run name).
+- Assets: `assets/play2perfect/urdf/{kuka_sharpa_description,table_narrow.urdf}` (16 MB, gitignored like all of `assets/`; rsynced to klone).
+- Loader: UWLab's own `uwlab_rl.rl_games_sapg` Runner restores the released `model.pth` unchanged (no key/shape mismatches).
+- Script `scripts/reinforcement_learning/rl_games_sapg/play_ckpt_diag.py`. Run: `logs/run_kuka_ckpt_local.sh` style command
+  `./uwlab.sh -p .../play_ckpt_diag.py --headless --checkpoint <model.pth> env.scene.num_envs=24 agent.params.config.expl_coef_block_size=4`.
+- Local result (5090, 24 envs, 1500 steps): first 200 steps match the reference run exactly (minFtDist 0.163 -> 0.062, lift -0.072 -> 0.006); summary
+  minFtDist 0.067 m, meanLift 0.066 m, successes ~2.1 (mean over the ramp; 3-3.5 by step 1000-1500). Same behaviour as the unmodified reference.
+
 ## Next
-- Use this as the reference to compare observation/reward/reset against the Franka port (goal volume, reach pose, object spawn), or distill/transfer.
-- Long run 43256465 was cancelled at ~25 h (no learning), checkpoints remain on klone.
+- Diff the reference env against our Franka+LEAP port (obs/reward/goal volume/reach pose/object spawn) to find why Franka runs do not learn.
