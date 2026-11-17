@@ -65,3 +65,8 @@ Sim logs: `logs/smoke/surgical_sim_check_<Task>.log`.
 - Incision trace and ring-on-wire are pose-only: nothing penalises pressing on the groove walls or the wire (would need a contact-force term).
 - Reachability over the full path (ScopePivot tilts, LuerLock quarter turn, RingWire 130 deg) is untested until a policy tries it.
 - A second `gym.make` in the same Kit process hangs, hence one process per task in the sim check.
+
+## IncisionTrace finetune (launched 2026-11-16 21:52, running)
+- `systemd-run --user --unit=p2p-incision-ft ... NENV=3072 TASK=IncisionTrace scripts/play2perfect_ref/finetune_local.sh > logs/incision_trace_local.log`
+  at git f26df27, weights from the released play ckpt, retract off, 8 subgoals. No epoch limit.
+- Run dir `logs/rl_games_sapg/0_kuka_incision_trace_sapg/0_2026-11-16_21-49-56/`. ~81k total fps after 85 epochs, no errors. Results to be added here.
