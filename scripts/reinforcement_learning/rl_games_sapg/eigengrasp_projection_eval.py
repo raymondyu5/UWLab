@@ -10,12 +10,12 @@ constraint (PIP/DIP coupled, finger abduction fixed), and PCA of the expert's ow
 
 Metrics are rates over the whole rollout (not biased by unfinished episodes): goals and falls per
 600 policy steps (one nominal episode), plus mean goals of the episodes that ended. "leader" is the
-last SAPG block (exploration coefficient 0). Use eval_success_tolerance to pin the goal tolerance.
+last SAPG block (exploration coefficient 0). --eval_tol pins the goal tolerance (default 0.01).
 
 Example (local):
   ./uwlab.sh -p scripts/reinforcement_learning/rl_games_sapg/eigengrasp_projection_eval.py --headless \
     --checkpoint ~/research/play2perfect_ref/pretrained/play/model.pth --steps 1500 \
-    env.scene.num_envs=1536 agent.params.config.expl_coef_block_size=256 env.termination.eval_success_tolerance=0.01
+    env.scene.num_envs=1536 agent.params.config.expl_coef_block_size=256
 """
 
 import argparse
@@ -34,6 +34,7 @@ parser.add_argument("--steps", type=int, default=1500, help="policy steps per co
 parser.add_argument("--stochastic", action="store_true", help="sample actions (default: deterministic mean)")
 parser.add_argument("--synergy_ks", type=int, nargs="*", default=[2, 3, 4, 5, 6, 8])
 parser.add_argument("--pca_ks", type=int, nargs="*", default=[3, 5, 8, 14])
+parser.add_argument("--eval_tol", type=float, default=0.01, help="pinned goal tolerance (env eval_success_tolerance); <0 keeps the curriculum")
 parser.add_argument("--out_dir", type=str, default="logs/eigengrasp_projection")
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
@@ -112,6 +113,8 @@ def main(env_cfg, agent_cfg):
     cfgp["num_actors"] = env_cfg.scene.num_envs
     cfgp["full_experiment_name"] = "0_eigengrasp_eval"
     cfgp["train_dir"] = "/tmp/eigengrasp_eval"
+    if args_cli.eval_tol >= 0:
+        env_cfg.termination.eval_success_tolerance = args_cli.eval_tol
     out_dir = os.path.join(args_cli.out_dir, time.strftime("%Y-%m-%d_%H-%M-%S"))
     os.makedirs(out_dir, exist_ok=True)
 
