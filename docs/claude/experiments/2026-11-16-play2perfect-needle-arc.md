@@ -50,3 +50,17 @@ A rigid stand-in for driving a suture needle through tissue, built on the Play2P
   tight insertion) was also measured on a shared GPU and is not a clean comparison. Whether the needle task is intrinsically slower is still open.
 - Code left at 18 segments (the configuration checked in sim). To redo: set `ARC_SEGMENTS`/`TIP_TAPER` in `geometry.py`, rerun `make_needle_arc_assets.py`, and probe
   TightInsertion and NeedleArc back to back on an idle GPU.
+
+## Clean throughput comparison (same day, idle GPU, no other compute process during any probe)
+3072 envs, 30 epochs, weights from the play ckpt; last epochs of each run. Logs `logs/smoke/probe_idle_{tight,needle18,needle9}.log`.
+
+| task | sim step fps | total fps | host RAM min available |
+|---|---|---|---|
+| TightInsertion | 130-136k | 80-83k | 8.7 GB (shared figure for the first two, run in one unit) |
+| NeedleArc, 18 arc segments | 104-108k | 69-72k | 8.7 GB |
+| NeedleArc, 9 arc segments | 124-133k | 76-83k | 8.5 GB |
+
+- The needle task is ~20% slower in sim step and ~13% slower overall than tight insertion with 18 segments, and on par with 9. The earlier "4.5x slower" was GPU contention.
+- Kept 18 segments: the 9-segment arc has ~1 mm facets (about the slot clearance), which would make the needle ride unevenly through the slots, for a ~13% gain.
+  The 9-segment variant was not checked in sim.
+- A 20k-epoch NeedleArc finetune at 3072 envs should take roughly 5-6 h (tight insertion: ~0.66 s/epoch).
