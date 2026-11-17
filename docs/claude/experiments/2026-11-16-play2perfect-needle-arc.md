@@ -72,3 +72,19 @@ A rigid stand-in for driving a suture needle through tissue, built on the Play2P
 - First 20 epochs: ~66-70k total fps, host RAM 12 GB available. No results yet.
 - Status: `systemctl --user status p2p-needle-arc-ft`; stop: `systemctl --user stop p2p-needle-arc-ft` (Kit may need `kill -9`).
 - Curves: `scripts/cluster/simtoolreal_tb_summary.py` on the run dir (watch all_goals_hit; tight insertion stayed flat for ~8k epochs before rising).
+
+## Finetune result (stopped by request at 20:09, 3 h 15 min, 10,626 epochs, 522M steps)
+
+Stopped with `systemctl --user stop p2p-needle-arc-ft`; no leftover processes. The task trains.
+
+| epoch | all_goals_hit (episode_final) | successes (of 7) | success tolerance |
+|---|---|---|---|
+| ~2,650 | 0.75 | 5.5 | 0.024 |
+| ~5,300 | 0.83 | 5.9 | 0.010 |
+| ~7,970 | 0.87 | 6.1 | 0.010 |
+| 10,626 | 0.88 | 6.2 | 0.010 |
+
+- Curriculum tolerance reached its 0.01 floor; final-goal tolerance is 0.005 (keypoint distance), so "success" is 5 mm, not the 1 mm slot clearance.
+- Still rising slowly when stopped. Much faster than tight insertion (flat ~8k epochs), probably because retract is off.
+- Not done: no rollout video of the finetuned policy, so I have not seen the needle thread both slots (the goal poses should force it), and no eval at fixed tolerance.
+- Checkpoints in `logs/rl_games_sapg/0_kuka_needle_arc_sapg/0_2026-11-16_16-53-38/nn/`: best `0_kuka_needle_arc_sapg.pth` (19:51) and `last_..._ep_3000`. Only one periodic checkpoint was written although epochs 6000 and 9000 passed; cause not investigated.
