@@ -43,3 +43,9 @@ This is the starting point an eigengrasp policy would get if initialized as "exp
 - Find which degrees of freedom between k8 and anatomical_14 carry the success (add synergies / free single joints, re-run; ~5 min per sweep).
 - Videos of anatomical_14 and synergy_k8 to check whether the projected motion looks more realistic.
 - Then the soft subspace penalty finetune, or the eigengrasp+residual action layer initialized from the projected expert.
+
+## Videos (2026-11-17)
+- `scripts/reinforcement_learning/rl_games_sapg/eigengrasp_projection_video.py` (commit 8a2b6b1), 6 envs, filmed env = last (SAPG leader), 900 steps, deterministic, numpy 1.26 on PYTHONPATH.
+- Close view (eye 0.25,-0.45,0.85 -> 0.0,0.35,0.6): `logs/eigengrasp_videos/{none,anatomical_14,synergy_k8,synergy_k5}.mp4`; wide view (script defaults): `logs/eigengrasp_videos_wide/`.
+- Filmed env hit 1 goal (expert) and 0 (others) in 900 steps: one env is not representative; rates above come from the 1536-env eval.
+- Page with all eight: https://claude.ai/artifact/1Eg7jYgTuriktFyanfCztW (private).
