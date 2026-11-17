@@ -158,3 +158,113 @@ class KukaSharpaVesselClipSparseEnvCfg(KukaSharpaVesselClipEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.precise_assembly.problem = "vessel_clip_sparse"
+
+
+@configclass
+class KukaSharpaScopePivotEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Shaft through a port in a raised plate, then +-20 deg pivots about the port point (remote centre of motion, 7 subgoals).
+
+    Retract is off: a scope is held."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "scope_pivot"
+        self.precise_assembly.enable_retract = False
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaScopePivotSparseEnvCfg(KukaSharpaScopePivotEnvCfg):
+    """Same as ``scope_pivot`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "scope_pivot_sparse"
+
+
+@configclass
+class KukaSharpaLuerLockEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Cross-bar pin through a keyhole, then a quarter turn so the bar locks under the plate (insert + twist, 5 subgoals).
+
+    Retract is off: released, the tall tool would topple about the locked bar."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "luer_lock"
+        self.precise_assembly.enable_retract = False
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaLuerLockSparseEnvCfg(KukaSharpaLuerLockEnvCfg):
+    """Same as ``luer_lock`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "luer_lock_sparse"
+
+
+@configclass
+class KukaSharpaRetractorHookEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """L-hook down beside a bar, under it, then lifted against its underside between two collars (4 subgoals).
+
+    Retract is off: the hold is the task."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "retractor_hook"
+        self.precise_assembly.enable_retract = False
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaRetractorHookSparseEnvCfg(KukaSharpaRetractorHookEnvCfg):
+    """Same as ``retractor_hook`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "retractor_hook_sparse"
+
+
+@configclass
+class KukaSharpaIncisionTraceEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Blade lowered into a curved groove and drawn 60 deg along a 10 cm-radius arc at constant depth (8 subgoals).
+
+    Retract is off: released, the tool would lean over in the shallow groove."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "incision_trace"
+        self.precise_assembly.enable_retract = False
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaIncisionTraceSparseEnvCfg(KukaSharpaIncisionTraceEnvCfg):
+    """Same as ``incision_trace`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "incision_trace_sparse"
+
+
+@configclass
+class KukaSharpaRingWireEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Ring threaded onto the free end of an arched wire and carried 130 deg along it (steady hand, 7 subgoals).
+
+    Retract is off: the task ends holding the ring on the wire."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "ring_wire"
+        self.precise_assembly.enable_retract = False
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaRingWireSparseEnvCfg(KukaSharpaRingWireEnvCfg):
+    """Same as ``ring_wire`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "ring_wire_sparse"

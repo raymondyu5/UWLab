@@ -136,7 +136,7 @@ PROBLEM_REGISTRY: Dict[str, Problem] = {}
 from . import peg               # noqa: E402, F401  (only the tight-insertion peg is vendored here)
 from . import furniture_bench   # noqa: E402, F401  (square_table one_leg: screw a table leg into the top)
 from . import needle_arc        # noqa: E402, F401  (UWLab addition: curved needle through a slotted pad)
-from . import surgical          # noqa: E402, F401  (UWLab additions: trocar, peg_transfer, kwire, vessel_clip)
+from . import surgical          # noqa: E402, F401  (UWLab additions: trocar, peg_transfer, kwire, vessel_clip, ...)
 
 
 # The data-driven registration above populates PROBLEM_REGISTRY with every

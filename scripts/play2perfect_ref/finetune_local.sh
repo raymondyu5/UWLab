@@ -1,6 +1,7 @@
 #!/bin/bash
 # Local (5090) finetune of the released Kuka+Sharpa play ckpt on an assembly task. Usage: NENV=3072 ITERS=30 TASK=Screwing finetune_local.sh
-# TASK: TightInsertion (default) | Screwing | NeedleArc | Trocar | PegTransfer | KWire | VesselClip, each (except
+# TASK: TightInsertion (default) | Screwing | NeedleArc | Trocar | PegTransfer | KWire | VesselClip |
+# ScopePivot | LuerLock | RetractorHook | IncisionTrace | RingWire, each (except
 # TightInsertion) also as <Task>Sparse. Any UW-KukaSharpa-Play2Perfect-<TASK>-Direct-v0 id works.
 # NENV must be 6 x block (the play checkpoint has 6 SAPG blocks). minibatch = NENV*16/4.
 source ~/.venvs/uwlab/bin/activate

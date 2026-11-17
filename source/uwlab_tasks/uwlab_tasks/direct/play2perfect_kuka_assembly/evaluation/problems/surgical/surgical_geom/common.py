@@ -105,6 +105,14 @@ def interpolate(poses: list[Pose], num: int) -> list[Pose]:
     return [(np.array([np.interp(t, knots, pos[:, k]) for k in range(3)]), rots[i]) for i, t in enumerate(ts)]
 
 
+def param_path(fn: Callable[..., Pose], knots: list[tuple[float, ...]], num: int) -> list[Pose]:
+    """``num`` poses ``fn(*params)`` with the parameters interpolated linearly through ``knots`` (exact for arcs/twists)."""
+    arr = np.asarray(knots, float)
+    idx = np.arange(len(arr), dtype=float)
+    ts = np.linspace(0.0, idx[-1], num)
+    return [fn(*[float(np.interp(t, idx, arr[:, k])) for k in range(arr.shape[1])]) for t in ts]
+
+
 @dataclass(frozen=True)
 class TaskSpec:
     """Everything that defines one task: tool, fixture and the ordered goal poses (tool in the fixture frame)."""

@@ -7,7 +7,8 @@
 
 Vendored from play2perfect (MIT, see ../play2perfect_kuka/LICENSE.play2perfect). Included problems: tight_insertion, screwing (FurnitureBench square-table leg), screwing_sparse,
 the UWLab additions needle_arc / needle_arc_sparse (curved needle through a slotted pad),
-and the surgical-style tasks trocar, peg_transfer, kwire, vessel_clip (each with a _sparse variant).
+and the surgical-style tasks trocar, peg_transfer, kwire, vessel_clip, scope_pivot, luer_lock, retractor_hook,
+incision_trace, ring_wire (each with a _sparse variant).
 """
 
 import gymnasium as gym
@@ -38,6 +39,16 @@ for _task, _cfg in (
     ("KWireSparse", "KukaSharpaKWireSparseEnvCfg"),
     ("VesselClip", "KukaSharpaVesselClipEnvCfg"),
     ("VesselClipSparse", "KukaSharpaVesselClipSparseEnvCfg"),
+    ("ScopePivot", "KukaSharpaScopePivotEnvCfg"),
+    ("ScopePivotSparse", "KukaSharpaScopePivotSparseEnvCfg"),
+    ("LuerLock", "KukaSharpaLuerLockEnvCfg"),
+    ("LuerLockSparse", "KukaSharpaLuerLockSparseEnvCfg"),
+    ("RetractorHook", "KukaSharpaRetractorHookEnvCfg"),
+    ("RetractorHookSparse", "KukaSharpaRetractorHookSparseEnvCfg"),
+    ("IncisionTrace", "KukaSharpaIncisionTraceEnvCfg"),
+    ("IncisionTraceSparse", "KukaSharpaIncisionTraceSparseEnvCfg"),
+    ("RingWire", "KukaSharpaRingWireEnvCfg"),
+    ("RingWireSparse", "KukaSharpaRingWireSparseEnvCfg"),
 ):
     gym.register(
         id=f"UW-KukaSharpa-Play2Perfect-{_task}-Direct-v0",

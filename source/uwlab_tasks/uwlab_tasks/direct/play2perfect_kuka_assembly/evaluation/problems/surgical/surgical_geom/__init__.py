@@ -5,7 +5,9 @@
 
 """Geometry of the surgical-style tasks (UWLab additions). Importable without Isaac (asset generator, checks)."""
 
-from . import kwire, peg_transfer, trocar, vessel_clip
+from . import incision_trace, kwire, luer_lock, peg_transfer, retractor_hook, ring_wire, scope_pivot, trocar, vessel_clip
 from .common import TaskSpec
 
-TASKS: dict[str, TaskSpec] = {m.SPEC.name: m.SPEC for m in (trocar, peg_transfer, kwire, vessel_clip)}
+TASKS: dict[str, TaskSpec] = {m.SPEC.name: m.SPEC for m in (
+    trocar, peg_transfer, kwire, vessel_clip, scope_pivot, luer_lock, retractor_hook, incision_trace, ring_wire
+)}
