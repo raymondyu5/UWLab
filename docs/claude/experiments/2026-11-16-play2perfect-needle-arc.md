@@ -64,3 +64,11 @@ A rigid stand-in for driving a suture needle through tissue, built on the Play2P
 - Kept 18 segments: the 9-segment arc has ~1 mm facets (about the slot clearance), which would make the needle ride unevenly through the slots, for a ~13% gain.
   The 9-segment variant was not checked in sim.
 - A 20k-epoch NeedleArc finetune at 3072 envs should take roughly 5-6 h (tight insertion: ~0.66 s/epoch).
+
+## Finetune launched (2026-11-16 ~16:10)
+- `NENV=3072 TASK=NeedleArc scripts/play2perfect_ref/finetune_local.sh` as systemd user unit `p2p-needle-arc-ft` (MemoryMax 22G), git d69c5e2, weights from the released play ckpt,
+  18-segment needle, retract off, pad spawn separation 0.18 m.
+- Log `logs/needle_arc_local.log`; run dir `logs/rl_games_sapg/0_kuka_needle_arc_sapg/0_2026-11-16_16-53-38/` (checkpoints every 3000 epochs in nn/, tensorboard in summaries/).
+- First 20 epochs: ~66-70k total fps, host RAM 12 GB available. No results yet.
+- Status: `systemctl --user status p2p-needle-arc-ft`; stop: `systemctl --user stop p2p-needle-arc-ft` (Kit may need `kill -9`).
+- Curves: `scripts/cluster/simtoolreal_tb_summary.py` on the run dir (watch all_goals_hit; tight insertion stayed flat for ~8k epochs before rising).
