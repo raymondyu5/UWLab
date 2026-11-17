@@ -1,0 +1,52 @@
+# Surgical-style task suite on Kuka+Sharpa (2026-11-16)
+
+Nine new Play2Perfect-style tasks (one grasped rigid tool, one fixed fixture, ordered goal poses in the fixture frame), same env class,
+rewards and `PreciseAssembly.yaml` as tight insertion. Built and checked in sim; **none trained yet**. Together with `NeedleArc` and
+`Screwing` this is the surgical set. Commits acb37c3 (first four + tooling) and the following one (next five).
+
+## Layout
+- Geometry: `evaluation/problems/surgical/surgical_geom/` (pure numpy; `common.py` = boxes, `TaskSpec`, penetration sweep; one module per task).
+- Registration: `evaluation/problems/surgical/problems.py` -> problems `<task>` (all waypoints) and `<task>_sparse` (pre-insert + final).
+- Cfg classes in `play2perfect_kuka_assembly_cfg.py`; gym ids `UW-KukaSharpa-Play2Perfect-<Task>[Sparse]-Direct-v0`.
+- Assets (gitignored, must be generated on every machine, incl. klone): `~/.venvs/uwlab/bin/python scripts/play2perfect_ref/make_surgical_assets.py`
+  -> `assets/play2perfect/urdf/surgical/<task>/{tool.urdf, fixture_tol*.urdf}`. Exit code 1 if a clearance check fails.
+- Sim check: `./uwlab.sh -p scripts/play2perfect_ref/surgical_sim_check.py --headless --task <Task>` (one task per process).
+- Train: `NENV=3072 TASK=<Task> scripts/play2perfect_ref/finetune_local.sh`.
+
+All tools share a 140 x 30 x 20 mm grip bar (origin at its centre, working end at -x), 35-48 g. Goal tolerance 5 mm for all.
+
+## Tasks and checks
+Analytic = no tool/fixture penetration on the goal path and penetration when shifted 2 x clearance (all nine pass).
+Sim = teleport along the path, 2 physics steps per pose, 4 envs per group; "nominal" is the median tip displacement on the goal path,
+"release" is the grip-centre motion 1 s after letting go at the final pose (retract needs roughly < 5 mm).
+
+| Task (gym name) | Stand-in for | Clearance/side | Goals | Sim nominal | Sim shifted pushed | Release | Retract |
+|---|---|---|---|---|---|---|---|
+| Trocar | oblique port insertion, sleeve tilted 30 deg towards robot, 8 cm deep | 1 mm | 4 | <= 0.2 mm | yes, once in the sleeve | 4.7 mm, 1.6 deg | off (marginal lean) |
+| PegTransfer | FLS peg transfer: ring over a 7 cm post, seated flat | 3 mm | 4 | 0.0 | yes | 0.5 mm | on |
+| KWire | 8 mm pin through two collinear sleeves, tilted 15 deg, 9.5 cm deep | 0.5 mm | 5 | <= 0.1 mm | yes | 2.2 mm, 0.7 deg | on |
+| VesselClip | fork slid sideways onto a bar between two collars | 1 mm | 4 | <= 0.1 mm | yes | 14.5 mm | off |
+| ScopePivot | shaft through a port, +-20 deg pivots about the port point (x then y) | 1.5 mm | 7 | <= 0.4 mm | yes | 37 mm | off |
+| LuerLock | cross-bar pin through a keyhole, quarter turn under the plate | 1 mm | 5 | 0.0 | only while crossing the plate | 40 mm (drops) | off |
+| RetractorHook | L-hook down beside a bar, under it, lifted against its underside | 1 mm | 4 | 0.0 | yes, once between the collars | falls off | off |
+| IncisionTrace | blade in a curved groove, 60 deg along a 10 cm-radius arc | 1 mm | 8 | 0.0 | yes | 1.0 mm | off (could be tried on) |
+| RingWire | ring threaded on the free end of an arched wire, 130 deg along it | 3 mm | 7 | 0.0 | yes | falls off | off |
+
+Sim logs: `logs/smoke/surgical_sim_check_<Task>.log`.
+
+## Other results
+- Play-ckpt rollout videos (6 envs, 300 steps) for Trocar, PegTransfer, KWire, VesselClip: `logs/play_ckpt_videos/<Task>_playckpt/rollout.mp4`.
+  Fixtures and goal markers render as designed; the play policy lifts the trocar and K-wire tools (lifted 0.83-1.0), not the peg-transfer or clip tools
+  in 300 steps. No goals hit, as expected before finetuning. No videos yet for the other five.
+- Finetuned NeedleArc video: `logs/play_ckpt_videos/needle_arc_finetuned/rollout.mp4` (600 steps): frames show the arc passing down through the pad slot.
+- Throughput: only the first 10 epochs of the Trocar probe are valid (137-147k step fps, 73-87k total at 3072 envs, same as tight insertion).
+  Two ManiSkill `icl_onpolicy.py` jobs (not part of this work) started at 20:33; host RAM ran out (swap full), so I stopped the probes.
+  PegTransfer, KWire, VesselClip numbers in `logs/smoke/probe_*.log` are contended and not usable; the other five were not probed.
+
+## Not done
+- Task 5 of the plan (bone screw at an angle) is not built: it needs a tilted copy of the FurnitureBench SDF receiver, and the existing
+  `Screwing` task already covers vertical screw driving.
+- No training on any of the nine. Next: clean throughput probes on an idle machine, then finetunes one at a time (start with Trocar, PegTransfer).
+- Incision trace and ring-on-wire are pose-only: nothing penalises pressing on the groove walls or the wire (would need a contact-force term).
+- Reachability over the full path (ScopePivot tilts, LuerLock quarter turn, RingWire 130 deg) is untested until a policy tries it.
+- A second `gym.make` in the same Kit process hangs, hence one process per task in the sim check.
