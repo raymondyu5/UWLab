@@ -37,16 +37,31 @@ Sim logs: `logs/smoke/surgical_sim_check_<Task>.log`.
 ## Other results
 - Play-ckpt rollout videos (6 envs, 300 steps) for Trocar, PegTransfer, KWire, VesselClip: `logs/play_ckpt_videos/<Task>_playckpt/rollout.mp4`.
   Fixtures and goal markers render as designed; the play policy lifts the trocar and K-wire tools (lifted 0.83-1.0), not the peg-transfer or clip tools
-  in 300 steps. No goals hit, as expected before finetuning. No videos yet for the other five.
+  in 300 steps. No goals hit, as expected before finetuning. 
 - Finetuned NeedleArc video: `logs/play_ckpt_videos/needle_arc_finetuned/rollout.mp4` (600 steps): frames show the arc passing down through the pad slot.
-- Throughput: only the first 10 epochs of the Trocar probe are valid (137-147k step fps, 73-87k total at 3072 envs, same as tight insertion).
-  Two ManiSkill `icl_onpolicy.py` jobs (not part of this work) started at 20:33; host RAM ran out (swap full), so I stopped the probes.
-  PegTransfer, KWire, VesselClip numbers in `logs/smoke/probe_*.log` are contended and not usable; the other five were not probed.
+- Throughput, clean rerun at 21:13-21:30 (idle GPU, no other compute process before or after any probe: `logs/smoke/probe2_gpu.txt`), 3072 envs,
+  30 epochs each, last 8 epochs, logs `logs/smoke/probe2_<Task>.log`. All nine run without errors at tight-insertion speed (130-136k / 80-83k):
+
+  | Task | step fps | total fps |
+  |---|---|---|
+  | Trocar | 130-139k | 76-82k |
+  | PegTransfer | 143-152k | 81-88k |
+  | KWire | 130-141k | 76-83k |
+  | VesselClip | 137-143k | 78-86k |
+  | ScopePivot | 135-142k | 79-85k |
+  | LuerLock | 114-145k | 65-86k |
+  | RetractorHook | 137-143k | 81-85k |
+  | IncisionTrace | 123-147k | 67-88k |
+  | RingWire | 122-127k | 74-80k |
+
+  The earlier `logs/smoke/probe_*.log` (20:32-20:44) were contended by two ManiSkill jobs and are not usable.
+- Play-ckpt videos for the other five now exist too (`logs/play_ckpt_videos/<Task>_playckpt/`, frames not inspected). Lifted fraction at step 300:
+  ScopePivot 0.67, LuerLock 0.0, RetractorHook 1.0, IncisionTrace 1.0, RingWire 0.0.
 
 ## Not done
 - Task 5 of the plan (bone screw at an angle) is not built: it needs a tilted copy of the FurnitureBench SDF receiver, and the existing
   `Screwing` task already covers vertical screw driving.
-- No training on any of the nine. Next: clean throughput probes on an idle machine, then finetunes one at a time (start with Trocar, PegTransfer).
+- No training on any of the nine. Next: finetunes one at a time (start with Trocar, PegTransfer).
 - Incision trace and ring-on-wire are pose-only: nothing penalises pressing on the groove walls or the wire (would need a contact-force term).
 - Reachability over the full path (ScopePivot tilts, LuerLock quarter turn, RingWire 130 deg) is untested until a policy tries it.
 - A second `gym.make` in the same Kit process hangs, hence one process per task in the sim check.
