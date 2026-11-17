@@ -76,12 +76,14 @@ class KukaSharpaNeedleArcSparseEnvCfg(KukaSharpaNeedleArcEnvCfg):
 
 @configclass
 class KukaSharpaTrocarEnvCfg(KukaSharpaAssemblyEnvCfg):
-    """Shaft pushed into a port sleeve tilted 30 deg towards the robot (4 subgoals along the sleeve axis)."""
+    """Shaft pushed into a port sleeve tilted 30 deg towards the robot (4 subgoals along the sleeve axis).
+
+    Retract is off: released, the shaft leans within the 1 mm clearance and the grip moves ~5 mm (sim check)."""
 
     def __post_init__(self):
         super().__post_init__()
         self.precise_assembly.problem = "trocar"
-        self.precise_assembly.enable_retract = True
+        self.precise_assembly.enable_retract = False
         self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
 
 

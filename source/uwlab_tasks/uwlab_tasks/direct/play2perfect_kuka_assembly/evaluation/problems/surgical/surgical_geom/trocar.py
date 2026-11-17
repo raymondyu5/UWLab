@@ -12,13 +12,14 @@ import numpy as np
 from . import common as c
 
 TILT = math.radians(30.0)       # sleeve axis from vertical, top leaning towards +y (the robot)
-SHAFT_LEN, SHAFT_W = 0.12, 0.014
-TIP_LEN, TIP_W = 0.015, 0.010
-SLEEVE_LEN, SLEEVE_WALL = 0.06, 0.008
+SHAFT_LEN, SHAFT_W = 0.14, 0.014
+TIP_LEN, TIP_W = 0.010, 0.010
+SLEEVE_LEN, SLEEVE_WALL = 0.09, 0.008
+STOP_GAP = 0.001                # the sleeve floor is this far below the tip at the final pose
 SLAB = (0.09, 0.10, 0.015)      # base slab the sleeve stands in
-MOUTH_Z = 0.07                  # height of the sleeve mouth centre
-DEPTH = 0.05                    # final tip depth below the mouth, along the axis
-DEPTHS = (-0.05, -0.005, 0.025, DEPTH)  # pre-insert (tip 5 cm out), at the mouth, half way, final
+MOUTH_Z = 0.10                  # height of the sleeve mouth centre
+DEPTH = 0.08                    # final tip depth below the mouth, along the axis (deep, so a released tool barely leans)
+DEPTHS = (-0.05, -0.005, 0.04, DEPTH)   # pre-insert (tip 5 cm out), at the mouth, half way, final
 
 _SHAFT, _TIP_X = c.shaft_boxes(SHAFT_LEN, SHAFT_W, TIP_LEN, TIP_W)
 _R_AXIS = c.rot_x(-TILT)                         # tube frame (z = axis, pointing out of the mouth) in P
@@ -32,7 +33,9 @@ def _pose(depth: float) -> c.Pose:
 
 
 def _fixture(clearance: float) -> list[c.Box]:
-    sleeve = c.transform(c.square_tube(SHAFT_W + 2 * clearance, SLEEVE_WALL, SLEEVE_LEN), _R_AXIS, _MOUTH)
+    inner = SHAFT_W + 2 * clearance
+    tube = c.square_tube(inner, SLEEVE_WALL, SLEEVE_LEN) + [c.tube_plug(inner, DEPTH + STOP_GAP)]
+    sleeve = c.transform(tube, _R_AXIS, _MOUTH)
     slab_y = -0.5 * SLEEVE_LEN * math.sin(TILT)  # under the sleeve's middle
     return sleeve + [c.box(SLAB, (0.0, slab_y, SLAB[2] / 2))]
 
@@ -44,5 +47,5 @@ SPEC = c.TaskSpec(
     fixture_boxes=_fixture,
     waypoints=[_pose(d) for d in DEPTHS],
     clearance=0.001,
-    retract=True,
+    retract=False,  # released, the tool leans in the sleeve (sim: 4.7 mm at the grip centre), too close to the 7.5 mm limit
 )

@@ -76,6 +76,11 @@ def square_tube(inner: float, wall: float, length: float) -> list[Box]:
     ]
 
 
+def tube_plug(inner: float, depth: float, thick: float = 0.006) -> Box:
+    """Floor inside a :func:`square_tube` (same frame) whose top face is ``depth`` below the mouth."""
+    return box((inner, inner, thick), (0.0, 0.0, -depth - thick / 2))
+
+
 def pose7(pose: Pose) -> tuple[float, ...]:
     """(position, rotation) -> (x, y, z, qx, qy, qz, qw), the ``Problem`` pose convention."""
     pos, rot = pose

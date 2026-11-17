@@ -7,14 +7,16 @@ that penetrates the fixture gets pushed out by the solver, a free pose only fall
   shifted : the path moved by 3 x clearance along the task's first constraint axis (must collide)
   air     : the path lifted 0.25 m (no fixture there; the free-fall baseline)
 
-    ./uwlab.sh -p scripts/play2perfect_ref/surgical_sim_check.py --headless --tasks Trocar PegTransfer KWire VesselClip
+    ./uwlab.sh -p scripts/play2perfect_ref/surgical_sim_check.py --headless --task Trocar
+
+One task per process (a second env in the same Kit process does not start).
 """
 import argparse
 
 from isaaclab.app import AppLauncher
 
 p = argparse.ArgumentParser()
-p.add_argument("--tasks", nargs="+", required=True, help="gym id task names, e.g. Trocar PegTransfer")
+p.add_argument("--task", required=True, help="gym id task name, e.g. Trocar")
 p.add_argument("--per_group", type=int, default=4)
 p.add_argument("--num_poses", type=int, default=41)
 p.add_argument("--substeps", type=int, default=2, help="physics steps (1/120 s) after each teleport")
@@ -82,30 +84,35 @@ def check(task: str) -> None:
     body_d = (u.robot.data.body_pos_w - hole_p.unsqueeze(1)).norm(dim=-1).min()
     print(f"{tag} closest robot body origin to a fixture origin: {body_d:.3f} m", flush=True)
 
+    tip_x = min(float(c[0] - s[0] / 2) for s, c, _ in spec.tool_boxes)  # tool boxes are axis-aligned in the tool frame
+    tip = torch.tensor([tip_x, 0.0, 0.0], device=dev).expand(N, 3)
     path = spec.sweep(args.num_poses)
     lat = np.zeros((len(path), N)); rot = np.zeros_like(lat)
     for i, pose in enumerate(path):
         w_pos, w_quat = place(pose)
         step(args.substeps)
-        d = u.object.data.root_pos_w - w_pos
+        # Displacement of the working end (not the grip centre: a push at the tip mostly rotates the tool).
+        d = (u.object.data.root_pos_w + quat_apply(u.object.data.root_quat_w, tip)) - (w_pos + quat_apply(w_quat, tip))
         lat[i] = d[:, :2].norm(dim=-1).cpu().numpy() * 1e3  # horizontal: gravity-free
         rot[i] = ang_deg(u.object.data.root_quat_w, w_quat).cpu().numpy()
     print(f"{tag} {len(path)} poses, {args.substeps} physics steps each; shifted group: {shift * 1e3:.1f} mm in {'xyz'[axis]}")
     for name, sl in groups.items():
-        print(f"{tag}   {name:8s} horizontal disp max {lat[:, sl].max():7.3f} mean {lat[:, sl].mean():7.3f} mm, rot max {rot[:, sl].max():6.3f} deg")
-    pushed = lat[:, groups["shifted"]].min(axis=1) > 0.3
-    print(f"{tag}   shifted pushed > 0.3 mm at {int(pushed.sum())}/{len(path)} poses (last pose: {bool(pushed[-1])})")
+        print(f"{tag}   {name:8s} tip horizontal disp max {lat[:, sl].max():7.3f} mean {lat[:, sl].mean():7.3f} mm, rot max {rot[:, sl].max():6.3f} deg")
+    # Per-pose medians over the envs of a group: robust to the odd env where the robot's rest pose is in the way.
+    for name, sl in groups.items():
+        print(f"{tag}   {name:8s} median tip horizontal disp per pose (mm): " + " ".join(f"{v:.1f}" for v in np.median(lat[:, sl], axis=1)))
+    pushed = np.median(lat[:, groups["shifted"]], axis=1) > 0.3
+    print(f"{tag}   shifted pushed > 0.3 mm (median) at {int(pushed.sum())}/{len(path)} poses (last pose: {bool(pushed[-1])})")
 
     w_pos, w_quat = place(path[-1])
     step(120)
     sl = groups["nominal"]
-    d = (u.object.data.root_pos_w - w_pos).norm(dim=-1)[sl] * 1e3
+    d = (u.object.data.root_pos_w - w_pos).norm(dim=-1)[sl] * 1e3  # grip centre, where the goal keypoints are
     r = ang_deg(u.object.data.root_quat_w, w_quat)[sl]
     print(f"{tag} released at the final pose: after 1 s moved {d.mean():.1f} mm, rotated {r.mean():.1f} deg "
           f"(retract is {'on' if cfg.precise_assembly.enable_retract else 'off'}; needs ~< 5 mm at the keypoints)", flush=True)
     env.close()
 
 
-for _task in args.tasks:
-    check(_task)
+check(args.task)
 app.close()

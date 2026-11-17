@@ -17,6 +17,7 @@ TIP_LEN, TIP_W = 0.010, 0.006
 WALL = 0.008
 UPPER_LEN, GAP, LOWER_LEN = 0.025, 0.03, 0.05   # guide sleeve, free gap, "bone" tunnel (along the axis)
 PLATE_THICK = 0.006                              # the two side plates that carry both sleeves
+STOP_GAP = 0.001                                 # tunnel floor below the tip at the final pose
 SLAB = (0.07, 0.09, 0.012)
 MOUTH_Z = 0.125
 DEPTH = 0.095                                    # final tip depth: 4 cm into the lower tunnel
@@ -38,7 +39,8 @@ def _fixture(clearance: float) -> list[c.Box]:
     inner = PIN_W + 2 * clearance
     outer = inner + 2 * WALL
     upper = c.transform(c.square_tube(inner, WALL, UPPER_LEN), _R_AXIS, _MOUTH)
-    lower = c.transform(c.square_tube(inner, WALL, LOWER_LEN), _R_AXIS, _MOUTH - (UPPER_LEN + GAP) * _AXIS)
+    tunnel = c.square_tube(inner, WALL, LOWER_LEN) + [c.tube_plug(inner, DEPTH + STOP_GAP - UPPER_LEN - GAP)]
+    lower = c.transform(tunnel, _R_AXIS, _MOUTH - (UPPER_LEN + GAP) * _AXIS)
     mid = _MOUTH - 0.5 * _TOTAL * _AXIS
     plates = [
         c.box((PLATE_THICK, outer, _TOTAL), mid + np.array([s * (outer + PLATE_THICK) / 2, 0.0, 0.0]), _R_AXIS)
