@@ -69,3 +69,90 @@ class KukaSharpaNeedleArcSparseEnvCfg(KukaSharpaNeedleArcEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.precise_assembly.problem = "needle_arc_sparse"
+
+
+# ---- surgical-style tasks (UWLab additions; geometry in evaluation/problems/surgical/surgical_geom) ----
+
+
+@configclass
+class KukaSharpaTrocarEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Shaft pushed into a port sleeve tilted 30 deg towards the robot (4 subgoals along the sleeve axis)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "trocar"
+        self.precise_assembly.enable_retract = True
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaTrocarSparseEnvCfg(KukaSharpaTrocarEnvCfg):
+    """Same as ``trocar`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "trocar_sparse"
+
+
+@configclass
+class KukaSharpaPegTransferEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Ring on a grip bar lowered over a post, seated flat and released (FLS-style peg transfer, 4 subgoals)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "peg_transfer"
+        self.precise_assembly.enable_retract = True
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+        # The fixture reaches 0.165 m towards the robot (the rest block for the grip): keep it on the table.
+        self.precise_assembly.hole_y_range = (-0.1, 0.0)
+
+
+@configclass
+class KukaSharpaPegTransferSparseEnvCfg(KukaSharpaPegTransferEnvCfg):
+    """Same as ``peg_transfer`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "peg_transfer_sparse"
+
+
+@configclass
+class KukaSharpaKWireEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """8 mm pin through two collinear 0.5 mm-clearance sleeves tilted 15 deg (drill-guide stand-in, 5 subgoals)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "kwire"
+        self.precise_assembly.enable_retract = True
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaKWireSparseEnvCfg(KukaSharpaKWireEnvCfg):
+    """Same as ``kwire`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "kwire_sparse"
+
+
+@configclass
+class KukaSharpaVesselClipEnvCfg(KukaSharpaAssemblyEnvCfg):
+    """Fork slid sideways onto a horizontal bar between two collars (clip application, 4 subgoals).
+
+    Retract is off: released, the clip would swing on the bar, so the task ends holding it seated."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "vessel_clip"
+        self.precise_assembly.enable_retract = False
+        self.precise_assembly.hole_min_object_distance = 0.18  # do not spawn the tool on the fixture
+
+
+@configclass
+class KukaSharpaVesselClipSparseEnvCfg(KukaSharpaVesselClipEnvCfg):
+    """Same as ``vessel_clip`` with only the pre-insert and final subgoals."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.precise_assembly.problem = "vessel_clip_sparse"

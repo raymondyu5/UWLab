@@ -136,6 +136,7 @@ PROBLEM_REGISTRY: Dict[str, Problem] = {}
 from . import peg               # noqa: E402, F401  (only the tight-insertion peg is vendored here)
 from . import furniture_bench   # noqa: E402, F401  (square_table one_leg: screw a table leg into the top)
 from . import needle_arc        # noqa: E402, F401  (UWLab addition: curved needle through a slotted pad)
+from . import surgical          # noqa: E402, F401  (UWLab additions: trocar, peg_transfer, kwire, vessel_clip)
 
 
 # The data-driven registration above populates PROBLEM_REGISTRY with every
@@ -155,12 +156,15 @@ _RELEASED_PROBLEMS = {
     "screwing_sparse": "furniture_bench.one_leg_matchedmass_sdf_hybrid_sparse",
 }
 
-# UWLab additions whose assets are generated locally (scripts/play2perfect_ref/make_needle_arc_assets.py):
+# UWLab additions whose assets are generated locally (scripts/play2perfect_ref/make_{needle_arc,surgical}_assets.py):
 # exposed only when present, so a missing gitignored asset does not break the other tasks.
-for _public, _internal in (
+_GENERATED = [
     ("needle_arc", "needle_arc.tol1mm_dense"),         # pre-insert + 6 subgoals along the arc
     ("needle_arc_sparse", "needle_arc.tol1mm_sparse"),  # pre-insert + final only
-):
+]
+for _task in surgical.problems.TASKS:  # public names: "<task>" (all waypoints) and "<task>_sparse" (pre-insert + final)
+    _GENERATED += [(_task, f"surgical.{_task}_dense"), (f"{_task}_sparse", f"surgical.{_task}_sparse")]
+for _public, _internal in _GENERATED:
     if _internal in PROBLEM_REGISTRY:
         _RELEASED_PROBLEMS[_public] = _internal
 

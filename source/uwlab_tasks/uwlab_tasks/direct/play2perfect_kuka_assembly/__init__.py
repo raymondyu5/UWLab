@@ -6,7 +6,8 @@
 """Play2Perfect Stage-2 precise assembly (tight insertion L-peg 0.5 mm; FurnitureBench leg screwing) on Kuka iiwa14 + Sharpa, finetuned from the play policy.
 
 Vendored from play2perfect (MIT, see ../play2perfect_kuka/LICENSE.play2perfect). Included problems: tight_insertion, screwing (FurnitureBench square-table leg), screwing_sparse,
-and the UWLab additions needle_arc / needle_arc_sparse (curved needle through a slotted pad).
+the UWLab additions needle_arc / needle_arc_sparse (curved needle through a slotted pad),
+and the surgical-style tasks trocar, peg_transfer, kwire, vessel_clip (each with a _sparse variant).
 """
 
 import gymnasium as gym
@@ -29,6 +30,14 @@ for _task, _cfg in (
     ("ScrewingSparse", "KukaSharpaScrewingSparseEnvCfg"),
     ("NeedleArc", "KukaSharpaNeedleArcEnvCfg"),
     ("NeedleArcSparse", "KukaSharpaNeedleArcSparseEnvCfg"),
+    ("Trocar", "KukaSharpaTrocarEnvCfg"),
+    ("TrocarSparse", "KukaSharpaTrocarSparseEnvCfg"),
+    ("PegTransfer", "KukaSharpaPegTransferEnvCfg"),
+    ("PegTransferSparse", "KukaSharpaPegTransferSparseEnvCfg"),
+    ("KWire", "KukaSharpaKWireEnvCfg"),
+    ("KWireSparse", "KukaSharpaKWireSparseEnvCfg"),
+    ("VesselClip", "KukaSharpaVesselClipEnvCfg"),
+    ("VesselClipSparse", "KukaSharpaVesselClipSparseEnvCfg"),
 ):
     gym.register(
         id=f"UW-KukaSharpa-Play2Perfect-{_task}-Direct-v0",
