@@ -70,3 +70,12 @@ Sim logs: `logs/smoke/surgical_sim_check_<Task>.log`.
 - `systemd-run --user --unit=p2p-incision-ft ... NENV=3072 TASK=IncisionTrace scripts/play2perfect_ref/finetune_local.sh > logs/incision_trace_local.log`
   at git f26df27, weights from the released play ckpt, retract off, 8 subgoals. No epoch limit.
 - Run dir `logs/rl_games_sapg/0_kuka_incision_trace_sapg/0_2026-11-16_21-49-56/`. ~81k total fps after 85 epochs, no errors. Results to be added here.
+
+### IncisionTrace result (stopped by request 2026-11-17 ~09:30, 12.0 h, 54,229 epochs)
+- All-goals-hit (episode_final, smoothed over 200 epochs): 0.50 at 0.25 h, 0.86 at 0.5 h, 0.90 at 0.7 h (epoch ~2,800), 0.95 at 1.0 h (epoch ~4,500),
+  0.975 at 2 h, final 0.988 (last 500 epochs), best 0.992. Flat after ~2 h. Tolerance curriculum at its 0.01 floor by epoch ~6,000.
+- Plot incl. NeedleArc: `logs/task_pics/success_vs_wallclock.png`. Needle arc was slower (0.88 after 3.2 h) and stopped there.
+- Checkpoints in `logs/rl_games_sapg/0_kuka_incision_trace_sapg/0_2026-11-16_21-49-56/nn/` (best `0_kuka_incision_trace_sapg.pth`, plus epochs 3k, 12k, 27k, 48k).
+- Rollout video of the best ckpt (500 steps, 6 envs): `logs/play_ckpt_videos/incision_trace_finetuned/rollout.mp4`. Diagnostic says all goals hit in all envs
+  by step 500, but the sampled frames of env 0 did not clearly show the blade being drawn along the groove: unverified that the policy traces the groove.
+- Caveat: pose-only reward, nothing penalises pressing on the groove walls; 98% may mean the task is easy. A close-up camera or a blade-to-groove distance log would settle it.
