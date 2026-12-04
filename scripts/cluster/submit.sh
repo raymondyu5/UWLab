@@ -5,5 +5,5 @@ source "$(dirname "$0")/config.sh"
 script=$1; shift
 "$(dirname "$0")/push.sh" >/dev/null || exit $?
 # Forward the per-job knobs the sbatch files read (unset ones stay unset).
-fwd=""; for v in OUT NUM_ENVS RFS CURRIC SEED; do [ -n "${!v+x}" ] && fwd+="$v=$(printf %q "${!v}") "; done
+fwd=""; for v in OUT NUM_ENVS RFS CURRIC SEED CFG TAG; do [ -n "${!v+x}" ] && fwd+="$v=$(printf %q "${!v}") "; done
 ssh "$REMOTE_HOST" "cd $REMOTE_DIR && mkdir -p logs/slurm && $fwd ICL_ARGS=\"$ICL_ARGS\" sbatch --export=ALL $* $script"

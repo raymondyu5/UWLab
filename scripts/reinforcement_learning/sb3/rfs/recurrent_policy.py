@@ -62,17 +62,31 @@ def lstm_masked(lstm: nn.LSTM, x: th.Tensor, state: tuple, starts: th.Tensor):
 
 
 class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
-    def __init__(self, observation_space: gym.spaces.Dict, action_space, lr_schedule, lstm_hidden: int = 256, **kwargs):
+    def __init__(self, observation_space: gym.spaces.Dict, action_space, lr_schedule, lstm_hidden: int = 256,
+                 memory_adam_eps: float | None = None, **kwargs):
         self.lstm_hidden = int(lstm_hidden)
+        self.memory_adam_eps = memory_adam_eps
         missing = [k for k in META_CRITIC_KEYS if k not in observation_space.spaces]
         assert not missing, f"recurrent policy needs meta obs keys {missing} (RFSWrapper.attach_meta)"
         self._meta_actor_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_ACTOR_KEYS)
         self._meta_critic_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_CRITIC_KEYS)
         super().__init__(observation_space, action_space, lr_schedule, **kwargs)
+        if memory_adam_eps is not None:
+            # The memory parameters' gradients are ~1e-7..1e-10 (actor LSTM), far below Adam's eps (1e-5), so Adam's
+            # update lr * m / (sqrt(v) + eps) is ~0 for them. Give them their own group with a small eps.
+            mem = [p for n, p in self.named_parameters() if p.requires_grad and n.split(".")[0] in self.MEMORY_MODULES]
+            mem_ids = {id(p) for p in mem}
+            rest = [p for p in self.parameters() if id(p) not in mem_ids]
+            kw = dict(self.optimizer_kwargs)
+            self.optimizer = self.optimizer_class(
+                [{"params": rest}, {"params": mem, "eps": float(memory_adam_eps)}], lr=lr_schedule(1), **kw)
+
+    MEMORY_MODULES = ("lstm_norm_actor", "lstm_norm_critic", "lstm_actor", "lstm_critic", "h_proj_actor", "h_proj_critic")
 
     def _get_constructor_parameters(self) -> dict:
         data = super()._get_constructor_parameters()
         data["lstm_hidden"] = self.lstm_hidden
+        data["memory_adam_eps"] = self.memory_adam_eps
         return data
 
     def _build_mlp_extractor(self) -> None:

@@ -381,6 +381,8 @@ def main():
 
         lstm_hidden = int(ppo_cfg.get("lstm_hidden", 256))
         agent_kwargs["policy_kwargs"]["lstm_hidden"] = lstm_hidden
+        if ppo_cfg.get("memory_adam_eps") is not None:
+            agent_kwargs["policy_kwargs"]["memory_adam_eps"] = float(ppo_cfg["memory_adam_eps"])
         dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_kwargs)
         agent = RecurrentRFSPPO(
             RecurrentAsymmetricPolicy,

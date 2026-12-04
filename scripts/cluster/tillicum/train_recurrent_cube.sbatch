@@ -19,11 +19,13 @@ nvidia-smi --query-gpu=name,driver_version --format=csv
 NUM_ENVS=${NUM_ENVS:-4096}
 CURRIC=${CURRIC:-500}  # noise curriculum: per-attempt ramp decaying to 0 over this many rollouts (0 = off)
 SEED=${SEED:-1}
-RUN=RecurrentCube_v6_meta3_noise0-1_curric${CURRIC}_h200_${SLURM_JOB_ID}
+CFG=${CFG:-configs/rl/arm_rfs_joint_recurrent_cfg.yaml}
+TAG=${TAG:-v6}  # v7 = v6 + memory_adam_eps (configs/rl/arm_rfs_joint_recurrent_memeps_cfg.yaml)
+RUN=RecurrentCube_${TAG}_meta3_noise0-1_curric${CURRIC}_h200_${SLURM_JOB_ID}
 bash scripts/cluster/tillicum/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/sb3/rfs/train.py \
   --task UW-FrankaLeap-GraspCube-JointAbs-v0 --num_envs $NUM_ENVS \
   --diffusion_path logs/base/bc_cfm_pcd_cube_base70_retry40_0508_absjoint_h16_hist4_extnoise_fast \
-  --cfg configs/rl/arm_rfs_joint_recurrent_cfg.yaml --asymmetric_ac \
+  --cfg $CFG --asymmetric_ac \
   --recurrent --meta_episodes 3 --cube_noise 0:1 --noise_curriculum $CURRIC --seed $SEED \
   --init_from logs/rfs/GraspCube-JointAbs_0509_0950_e7765f/model_000150.zip \
   --no_eval_video --wandb_run_name $RUN --headless"
