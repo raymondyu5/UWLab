@@ -115,6 +115,10 @@ class CachedSamplePC:
         # Set to True to enable per-call CUDA-event timing (printed every call).
         self.do_benchmark = False
         self._last_timing: dict = {}
+        # Opt-in (eval tooling): carry a per-point "is object" label through sampling/crop/permutation and expose it as
+        # self.last_object_mask (B, num_downsample_points) bool. Output points and RNG use are unchanged.
+        self.track_object_mask = False
+        self.last_object_mask = None
 
     def get_seg_pc(self, env):
         if not self.mesh_init:
@@ -198,6 +202,11 @@ class CachedSamplePC:
                 env.num_envs, 0, 3, device=env.device, dtype=arm_vertices.dtype
             )
         all_pcd = torch.cat([arm_vertices, hand_vertices, object_vertices_all], dim=1)
+        if self.track_object_mask:
+            n_robot = arm_vertices.shape[1] + hand_vertices.shape[1]
+            label = torch.zeros(*all_pcd.shape[:2], 1, device=all_pcd.device, dtype=all_pcd.dtype)
+            label[:, n_robot:] = 1.0
+            all_pcd = torch.cat([all_pcd, label], dim=-1)  # crop masks on xyz only; zero-filled tail gets label 0
         points_index = torch.randperm(all_pcd.shape[1]).to(env.device)
         sampled_pcd = all_pcd[:, points_index[: self.num_downsample_points * 10]]
 
@@ -212,6 +221,9 @@ class CachedSamplePC:
 
         perm = torch.randperm(sampled_pcd.shape[1], device=env.device)[:self.num_downsample_points]
         sampled_pcd = sampled_pcd[:, perm]
+        if self.track_object_mask:
+            self.last_object_mask = sampled_pcd[..., 3] > 0.5
+            sampled_pcd = sampled_pcd[..., :3].contiguous()
 
         if self.pcd_noise > 0:
             sampled_pcd = sampled_pcd + (torch.rand_like(sampled_pcd) * 2 - 1) * self.pcd_noise

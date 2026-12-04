@@ -124,17 +124,18 @@ def plot_perturbations(res, pol_styles, out, metric="success", fname="perturbati
 
 
 def pcnoise_report(d, out):
-    """Group pcnoise episodes by their noise level a (traces carry pc_alpha (1, N))."""
+    """Group pcnoise / cubenoise episodes by noise level a (traces carry pc_alpha (1, N))."""
     rows = []
-    for f in sorted(glob.glob(os.path.join(d, "traces__*__pcnoise.npz"))):
+    for f in sorted(glob.glob(os.path.join(d, "traces__*__pcnoise.npz")) + glob.glob(os.path.join(d, "traces__*__cubenoise.npz"))):
         tr = dict(np.load(f))
         pol = os.path.basename(f).split("__")[1]
+        cond = os.path.basename(f)[:-4].split("__")[2]
         alpha = tr.pop("pc_alpha")[0]
         ep = episode_metrics(tr)
         for a_ in np.unique(alpha):
             m = alpha == a_
             s = summarize({k: v[m] for k, v in ep.items()})
-            s.update(policy=pol, alpha=float(a_))
+            s.update(policy=pol, alpha=float(a_), condition=cond)
             rows.append(s)
     if not rows:
         return [], []

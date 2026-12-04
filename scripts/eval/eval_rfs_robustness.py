@@ -12,6 +12,8 @@ conditions, so startup is paid once. Every perturbation is applied at runtime:
   delay_<k>           env actions delayed k control steps (100 ms each)
   pcnoise             observation noise on the point cloud: x' = (1-a) x + a * N(0, I), fresh noise every step, one
                       a per episode from --pc_noise_levels (env i -> levels[i % L]); also pcnoise_<a> (fixed a)
+  cubenoise           same as pcnoise but only the cube's points are noised (arm/hand points stay clean); uses
+                      CachedSamplePC.track_object_mask to know which points are the cube; also cubenoise_<a>
   push_<k>            random pushes on the cube: every 1 s a random-direction force of k x cube weight for 0.2 s\n                      (k=1 gives ~2 m/s if unresisted, so use k <= 1)
 
 The env's own mass/friction reset events are disabled; this script samples those values itself.
@@ -105,9 +107,9 @@ def parse_condition(name: str):
     if name == "nominal":
         return "nominal", None
     kind, _, val = name.partition("_")
-    if name == "pcnoise":
-        return "pcnoise", None
-    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise"):
+    if name in ("pcnoise", "cubenoise"):
+        return name, None
+    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise", "cubenoise"):
         raise ValueError(f"unknown condition {name!r}")
     return kind, float(val)
 
@@ -164,12 +166,26 @@ class Perturber:
             raise RuntimeError("policy obs has no seg_pc term")
         cfg = om._group_obs_term_cfgs["policy"][names.index("seg_pc")]
         orig = cfg.func
+        self.pc_sampler = getattr(orig, "__self__", None)  # CachedSamplePC instance
+        if self.pc_sampler is not None and hasattr(self.pc_sampler, "track_object_mask"):
+            self.pc_sampler.track_object_mask = True  # label tracking only; output points unchanged
+        self.last_pc_objmask = None
 
         def noisy_pc(env, **kw):
             pc = orig(env, **kw)  # (N, 3, P)
             self.last_pc_clean = pc
             a = self.pc_alpha.view(-1, 1, 1).to(pc.dtype)
-            out = (1 - a) * pc + a * torch.randn_like(pc) if bool((self.pc_alpha > 0).any()) else pc
+            objmask = getattr(self.pc_sampler, "last_object_mask", None)
+            self.last_pc_objmask = objmask
+            if not bool((self.pc_alpha > 0).any()):
+                out = pc
+            elif self.kind == "cubenoise":
+                if objmask is None:
+                    raise RuntimeError("cubenoise needs CachedSamplePC.track_object_mask")
+                noisy = (1 - a) * pc + a * torch.randn_like(pc)
+                out = torch.where(objmask[:, None, :], noisy, pc)  # (N, 3, P): only cube points change
+            else:
+                out = (1 - a) * pc + a * torch.randn_like(pc)
             self.last_pc_noisy = out
             return out
 
@@ -178,7 +194,7 @@ class Perturber:
     def before_reset(self):
         """Set the per-env point-cloud noise level before reset so warmup/history observations are noisy too."""
         a = torch.zeros(self.n, device=self.env.device)
-        if self.kind == "pcnoise":
+        if self.kind in ("pcnoise", "cubenoise"):
             if self.val is None:
                 lv = torch.tensor(self.pc_levels, device=self.env.device)
                 a = lv[torch.arange(self.n, device=self.env.device) % len(lv)]
@@ -301,8 +317,10 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None):
             for k, v in (("pc_noisy", rfs_env.last_obs["policy"]["seg_pc"][:K]), ("pc_clean", pert.last_pc_clean[:K]),
                          ("cube_pose", torch.cat([pos[:K] - origins[:K], obj.data.root_quat_w[:K]], 1)),
                          ("hand_pos", scene["robot"].data.body_pos_w[:K][:, hand_ids] - origins[:K, None]),
-                         ("succ", m["is_success"][:K].float())):
-                pc_out.setdefault(k, []).append(v.detach().float().cpu().numpy().astype(np.float16 if k.startswith("pc") else np.float32))
+                         ("succ", m["is_success"][:K].float()),
+                         ("pc_objmask", pert.last_pc_objmask[:K] if pert.last_pc_objmask is not None
+                          else torch.zeros(K, 1, device=dev))):
+                pc_out.setdefault(k, []).append(v.detach().float().cpu().numpy().astype(bool if k == "pc_objmask" else np.float16 if k.startswith("pc") else np.float32))
 
         pert.before_step(t)
         action, _ = model.predict(obs_np, deterministic=False)
@@ -385,7 +403,7 @@ def main():
             traces = []
             for trial in range(args_cli.num_trials):
                 frames = [] if (args_cli.video and trial == 0) else None
-                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind == "pcnoise") else None
+                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind in ("pcnoise", "cubenoise")) else None
                 traces.append(run_trial(rfs_env, isaac_env, model, pert, frames, pc_rec))
                 if pc_rec:
                     rec = {k: np.stack(v) for k, v in pc_rec.items()}
