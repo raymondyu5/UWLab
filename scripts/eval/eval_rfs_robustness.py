@@ -10,19 +10,14 @@ conditions, so startup is paid once. Every perturbation is applied at runtime:
   armgain_<s>         arm joint PD stiffness and damping x s
   handgain_<s>        hand joint PD stiffness and damping x s
   delay_<k>           env actions delayed k control steps (100 ms each)
-  push_<k>            random pushes on the cube: every 1 s a random-direction force of k x cube weight for 0.2 s
+  push_<k>            random pushes on the cube: every 1 s a random-direction force of k x cube weight for 0.2 s\n                      (k=1 gives ~2 m/s if unresisted, so use k <= 1)
 
 The env's own mass/friction reset events are disabled; this script samples those values itself.
 
-Metrics per (policy, condition), over num_envs x num_trials episodes:
-  success         object at the target (within 15 cm) at the end of the episode (same as play_rfs_wrapper)
-  success_ever    at the target at any step
-  first_try       success_ever, and the first success happened before the object was ever dropped, i.e.
-                  during the first lift (lift = object > 3 cm above its rest height)
-  first_try_touch success_ever, with exactly one hand-object contact episode before the first success
-                  (contact = >= 1 palm/fingertip sensor > 4 N; a new contact episode starts after >= 3 steps
-                  without contact)
-  n_lifts         mean number of lifts per episode; steps_to_success: mean over successful episodes
+Per (policy, condition) the script saves per-step traces (traces__<policy>__<cond>.npz, shape (T, episodes)) and
+appends a summary line to results.jsonl. Metrics (success, success_ever, first_try_reach / _lift / _touch, n_reach,
+...) are computed from the traces by robustness_metrics.py, so thresholds can be re-tuned offline without rerunning.
+Episodes interrupted by a mid-episode env reset or cube teleport are flagged and excluded (n_interrupted).
 
 Usage:
   ./uwlab.sh -p scripts/eval/eval_rfs_robustness.py --eval_cfg configs/eval/cube_grasp_rfs_joint_abs.yaml \\
@@ -86,10 +81,11 @@ from asymmetric_policy import AsymmetricActorCriticPolicy, resolve_asymmetric_ac
 from eval_callback import _sb3_process_obs  # noqa: E402
 from wrapper import RFSWrapper, parse_dims  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from robustness_metrics import episode_metrics, summarize  # noqa: E402
+
 _UWLAB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-LIFT_Z = 0.03          # m above rest height that counts as "lifted"
 CONTACT_N = 4.0        # N, same threshold as the cube contact obs
-CONTACT_GAP = 3        # steps without contact that end a contact episode
 TRAIN_MASS = (1.0, 2.0)
 TRAIN_FRIC = (0.3, 0.6)
 PUSH_PERIOD, PUSH_LEN = 10, 2  # control steps
@@ -214,52 +210,46 @@ def contact_any(isaac_env):
 
 
 def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
+    """One synchronized episode in all envs; returns per-step traces (T, N) for robustness_metrics."""
     dev = rfs_env.device
-    n = rfs_env.num_envs
     obs_dict, _ = rfs_env.reset()
     # mass/friction set after reset events and warmup; takes effect from the first policy step
     pert.on_trial_start()
     obs_np = _sb3_process_obs(obs_dict)
-    obj = isaac_env.scene["grasp_object"]
-    z0 = (obj.data.root_pos_w[:, 2] - isaac_env.scene.env_origins[:, 2]).clone()
+    scene = isaac_env.scene
+    obj = scene["grasp_object"]
+    palm = scene["robot"].find_bodies("palm_lower")[0][0]
+    origins = scene.env_origins
+    z0 = (obj.data.root_pos_w[:, 2] - origins[:, 2]).clone()
     max_ep = int(isaac_env.max_episode_length)
     steps = max(1, (max_ep - int(isaac_env.episode_length_buf[0].item())) // rfs_env.residual_step)
 
-    z = lambda b: torch.zeros(n, dtype=b, device=dev)  # noqa: E731
-    done = z(torch.bool)
-    last_succ, ever_succ, ever_grasp = z(torch.bool), z(torch.bool), z(torch.bool)
-    lifted_prev, dropped = z(torch.bool), z(torch.bool)
-    n_lifts = z(torch.int32)
-    first_succ_step = torch.full((n,), -1, dtype=torch.int32, device=dev)
-    first_try = z(torch.bool)
-    touching, gap = z(torch.bool), torch.full((n,), CONTACT_GAP, dtype=torch.int32, device=dev)
-    n_touch, touch_at_succ = z(torch.int32), z(torch.int32)
-
+    done = torch.zeros(rfs_env.num_envs, dtype=torch.bool, device=dev)
+    prev_pos = obj.data.root_pos_w.clone()
+    prev_len = isaac_env.episode_length_buf.clone()
+    keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "interrupted")
+    tr = {k: [] for k in keys}
     if frames_out is not None:
         rfs_env._collect_substep_frames = True
     for t in range(steps):
-        act = ~done
         m = isaac_env.metrics.get_metrics_tensors()
-        succ = m["is_success"].bool()
-        zrel = obj.data.root_pos_w[:, 2] - isaac_env.scene.env_origins[:, 2] - z0
-        lifted = zrel > LIFT_Z
-        c = contact_any(isaac_env)
-        # contact episodes with debounce
-        gap = torch.where(c, torch.zeros_like(gap), gap + 1)
-        new_touch = c & (~touching)
-        touching = torch.where(c, torch.ones_like(touching), touching & (gap < CONTACT_GAP))
-        n_touch += (new_touch & act).int()
-        # lifts / drops
-        n_lifts += (lifted & ~lifted_prev & act).int()
-        dropped |= (~lifted & lifted_prev & act)
-        lifted_prev = lifted
-        new_succ = succ & ~ever_succ & act
-        first_succ_step = torch.where(new_succ, torch.full_like(first_succ_step, t), first_succ_step)
-        first_try |= new_succ & ~dropped
-        touch_at_succ = torch.where(new_succ, n_touch, touch_at_succ)
-        last_succ = torch.where(act, succ, last_succ)
-        ever_succ |= succ & act
-        ever_grasp |= m["is_grasped"].bool() & act
+        pos = obj.data.root_pos_w
+        zrel = pos[:, 2] - origins[:, 2] - z0
+        # guard against mid-episode resets: env episode counter went backwards, or the cube jumped > 10 cm
+        # horizontally in one control step while resting on the table (not checked under pushes)
+        ep_len = isaac_env.episode_length_buf
+        reset_seen = ep_len < prev_len
+        jump = (pos[:, :2] - prev_pos[:, :2]).norm(dim=1) > 0.10
+        on_table = (zrel < 0.02) & ((prev_pos[:, 2] - origins[:, 2] - z0) < 0.02)
+        teleport = jump & on_table if pert.kind != "push" else torch.zeros_like(jump)
+        tr["succ"].append(m["is_success"].bool())
+        tr["grasped"].append(m["is_grasped"].bool())
+        tr["contact"].append(contact_any(isaac_env))
+        tr["alive"].append(~done)
+        tr["zrel"].append(zrel)
+        tr["d_palm"].append((scene["robot"].data.body_pos_w[:, palm] - pos).norm(dim=1))
+        tr["interrupted"].append((reset_seen | teleport) & ~done)
+        prev_pos, prev_len = pos.clone(), ep_len.clone()
 
         pert.before_step(t)
         action, _ = model.predict(obs_np, deterministic=False)
@@ -272,20 +262,7 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
             break
     rfs_env._collect_substep_frames = False
     pert._clear_push()
-    out = dict(success=last_succ, success_ever=ever_succ, grasped=ever_grasp, first_try=first_try & ever_succ,
-               first_try_touch=ever_succ & (touch_at_succ == 1), n_lifts=n_lifts, n_touch=n_touch,
-               steps_to_success=first_succ_step)
-    return {k: v.cpu().numpy() for k, v in out.items()}
-
-
-def summarize(eps):
-    s = {k: float(np.mean(eps[k])) for k in ("success", "success_ever", "grasped", "first_try", "first_try_touch",
-                                              "n_lifts", "n_touch")}
-    ok = eps["steps_to_success"] >= 0
-    s["steps_to_success"] = float(np.mean(eps["steps_to_success"][ok])) if ok.any() else None
-    s["first_try_given_success"] = float(eps["first_try"].sum() / max(1, eps["success_ever"].sum()))
-    s["n_episodes"] = int(len(eps["success"]))
-    return s
+    return {k: torch.stack(v).cpu().numpy() for k, v in tr.items()}
 
 
 def main():
@@ -317,6 +294,10 @@ def main():
     sb3_env = Sb3VecEnvWrapper(rfs_env)
     isaac_env = rfs_env.env.unwrapped
     pert = Perturber(isaac_env, rfs_env)
+    em = isaac_env.event_manager
+    interval_terms = em.active_terms.get("interval", []) if isinstance(em.active_terms, dict) else []
+    print(f"[robust] interval (mid-episode) events: {interval_terms or 'none'}; "
+          f"terminations: {isaac_env.termination_manager.active_terms}", flush=True)
     print(f"[robust] cube default mass {pert.mass0[0, 0].item():.4f} kg, weight {pert.weight[0].item():.3f} N", flush=True)
 
     os.makedirs(args_cli.output_dir, exist_ok=True)
@@ -332,26 +313,26 @@ def main():
         for cond in conds:
             t0 = time.time()
             pert.set_condition(cond)
-            eps = {}
+            traces = []
             for trial in range(args_cli.num_trials):
                 frames = [] if (args_cli.video and trial == 0) else None
-                r = run_trial(rfs_env, isaac_env, model, pert, frames)
-                for k, v in r.items():
-                    eps.setdefault(k, []).append(v)
+                traces.append(run_trial(rfs_env, isaac_env, model, pert, frames))
                 if frames:
                     import imageio
                     vdir = os.path.join(args_cli.output_dir, "videos")
                     os.makedirs(vdir, exist_ok=True)
                     fps = 1.0 / (isaac_env.cfg.sim.dt * isaac_env.cfg.decimation)
                     imageio.mimsave(os.path.join(vdir, f"{tag}__{cond}.mp4"), frames, fps=fps)
-            eps = {k: np.concatenate(v) for k, v in eps.items()}
-            np.savez(os.path.join(args_cli.output_dir, f"episodes__{tag}__{cond}.npz"), **eps)
-            s = summarize(eps)
+            T = min(x["succ"].shape[0] for x in traces)
+            tr = {k: np.concatenate([x[k][:T] for x in traces], axis=1) for k in traces[0]}
+            np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cond}.npz"), **tr)
+            s = summarize(episode_metrics(tr))
             s.update(policy=tag, policy_path=pol, condition=cond, seconds=round(time.time() - t0, 1))
             with open(res_path, "a") as f:
                 f.write(json.dumps(s) + "\n")
             print(f"[robust] {tag:16s} {cond:14s} succ {s['success']:.3f} ever {s['success_ever']:.3f} "
-                  f"first_try {s['first_try']:.3f} touch1 {s['first_try_touch']:.3f} lifts {s['n_lifts']:.2f} "
+                  f"first_try {s['first_try']:.3f} ft_reach {s['first_try_reach']:.3f} ft_lift {s['first_try_lift']:.3f} reaches {s['n_reach']:.2f} "
+                  f"interrupted {s['n_interrupted']} "
                   f"({s['seconds']}s)", flush=True)
         pert.set_condition("nominal")
     rfs_env.close()
