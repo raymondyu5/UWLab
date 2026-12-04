@@ -1,0 +1,168 @@
+"""
+Recurrent asymmetric actor-critic for RFS (LSTM memory in the actor, which outputs both residual and CFM noise, and in
+the critic).
+
+Actor:  f_a = CombinedExtractor(actor_*)                    (same features as the flat AsymmetricActorCriticPolicy)
+        h_a = LSTM_a([f_a, meta_ep_onehot, meta_inner_reset])
+        action mean = action_net(pi_mlp([f_a, h_a])), state-independent log_std
+Critic: f_c = CombinedExtractor(critic_*)
+        h_c = LSTM_c([f_c, meta_ep_onehot, meta_inner_reset, meta_alpha])   (meta_alpha is privileged)
+        value = value_net(vf_mlp([f_c, h_c]))
+
+LSTM states are reset where ``episode_starts`` is 1 (start of a meta-episode). ``load_flat_ppo`` copies a flat RFS PPO
+checkpoint into the MLP heads with zero weights on the LSTM inputs, so at initialization actions and values equal the
+flat policy's exactly; memory is learned on top.
+
+States are a tuple (h_pi, c_pi, h_vf, c_vf), each (1, B, H).
+"""
+
+from __future__ import annotations
+
+import io
+import zipfile
+
+import gymnasium as gym
+import numpy as np
+import torch as th
+import torch.nn as nn
+from stable_baselines3.common.torch_layers import CombinedExtractor
+from stable_baselines3.common.utils import obs_as_tensor
+
+from asymmetric_policy import ACTOR_PREFIX, CRITIC_PREFIX, AsymmetricActorCriticPolicy, AsymmetricMlpExtractor
+
+META_ACTOR_KEYS = ("meta_ep_onehot", "meta_inner_reset")
+META_CRITIC_KEYS = ("meta_ep_onehot", "meta_inner_reset", "meta_alpha")
+
+
+def lstm_masked(lstm: nn.LSTM, x: th.Tensor, state: tuple, starts: th.Tensor):
+    """Run ``lstm`` over x (T, B, D) from state ((1,B,H),(1,B,H)), zeroing the state before step t where starts[t]=1.
+    Runs maximal start-free spans in one cuDNN call (meta-episodes are aligned across envs, so spans are long)."""
+    T = x.shape[0]
+    h, c = state
+    ts = [0] + [int(t) for t in th.nonzero(starts.any(dim=1)).flatten().tolist() if t > 0] + [T]
+    outs = []
+    for t0, t1 in zip(ts[:-1], ts[1:]):
+        if t1 <= t0:
+            continue
+        keep = (1.0 - starts[t0].float()).view(1, -1, 1)
+        h, c = h * keep, c * keep
+        o, (h, c) = lstm(x[t0:t1], (h, c))
+        outs.append(o)
+    return th.cat(outs, 0), (h, c)
+
+
+class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
+    def __init__(self, observation_space: gym.spaces.Dict, action_space, lr_schedule, lstm_hidden: int = 256, **kwargs):
+        self.lstm_hidden = int(lstm_hidden)
+        missing = [k for k in META_CRITIC_KEYS if k not in observation_space.spaces]
+        assert not missing, f"recurrent policy needs meta obs keys {missing} (RFSWrapper.attach_meta)"
+        self._meta_actor_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_ACTOR_KEYS)
+        self._meta_critic_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_CRITIC_KEYS)
+        super().__init__(observation_space, action_space, lr_schedule, **kwargs)
+
+    def _get_constructor_parameters(self) -> dict:
+        data = super()._get_constructor_parameters()
+        data["lstm_hidden"] = self.lstm_hidden
+        return data
+
+    def _build_mlp_extractor(self) -> None:
+        # Called from ActorCriticPolicy._build before the optimizer is created, so the LSTMs are optimized too.
+        H = self.lstm_hidden
+        self.lstm_actor = nn.LSTM(self._pi_feat_dim + self._meta_actor_dim, H)
+        self.lstm_critic = nn.LSTM(self._vf_feat_dim + self._meta_critic_dim, H)
+        self.mlp_extractor = AsymmetricMlpExtractor(
+            pi_feature_dim=self._pi_feat_dim + H,
+            vf_feature_dim=self._vf_feat_dim + H,
+            net_arch=self.net_arch,
+            activation_fn=self.activation_fn,
+        )
+
+    # -- state helpers -----------------------------------------------------------
+    def initial_state(self, n: int, device=None) -> tuple:
+        device = device or self.device
+        z = th.zeros(1, n, self.lstm_hidden, device=device)
+        return (z, z.clone(), z.clone(), z.clone())
+
+    # -- core --------------------------------------------------------------------
+    def _features(self, obs: dict):
+        f_a = self.pi_features_extractor({k: obs[k].float() for k in self._actor_space.spaces})
+        f_c = self.vf_features_extractor({k: obs[k].float() for k in self._critic_space.spaces})
+        m_a = th.cat([obs[k].float().flatten(1) for k in META_ACTOR_KEYS], -1)
+        m_c = th.cat([obs[k].float().flatten(1) for k in META_CRITIC_KEYS], -1)
+        return f_a, f_c, m_a, m_c
+
+    def _latents_seq(self, obs: dict, states: tuple, starts: th.Tensor, T: int, B: int):
+        """obs tensors flattened to (T*B, ...); starts (T, B). Returns latent_pi, latent_vf (T*B, ...) and new states."""
+        f_a, f_c, m_a, m_c = self._features(obs)
+        x_a = th.cat([f_a, m_a], -1).view(T, B, -1)
+        x_c = th.cat([f_c, m_c], -1).view(T, B, -1)
+        h_a, st_a = lstm_masked(self.lstm_actor, x_a, (states[0], states[1]), starts)
+        h_c, st_c = lstm_masked(self.lstm_critic, x_c, (states[2], states[3]), starts)
+        latent_pi = self.mlp_extractor.forward_actor(th.cat([f_a, h_a.reshape(T * B, -1)], -1))
+        latent_vf = self.mlp_extractor.forward_critic(th.cat([f_c, h_c.reshape(T * B, -1)], -1))
+        return latent_pi, latent_vf, (st_a[0], st_a[1], st_c[0], st_c[1])
+
+    def forward_recurrent(self, obs: dict, states: tuple, episode_starts: th.Tensor, deterministic: bool = False):
+        """One step for B envs. Returns actions, values (B,1), log_probs (B,), new states."""
+        B = episode_starts.shape[0]
+        latent_pi, latent_vf, new_states = self._latents_seq(obs, states, episode_starts.view(1, B).float(), 1, B)
+        dist = self._get_action_dist_from_latent(latent_pi)
+        actions = dist.get_actions(deterministic=deterministic)
+        return actions, self.value_net(latent_vf), dist.log_prob(actions), new_states
+
+    def evaluate_actions_seq(self, obs: dict, actions: th.Tensor, states: tuple, episode_starts: th.Tensor):
+        """obs tensors (T*B, ...) in time-major order, actions (T*B, A), episode_starts (T, B).
+        Returns values (T*B,), log_prob (T*B,), entropy (T*B,)."""
+        T, B = episode_starts.shape
+        latent_pi, latent_vf, _ = self._latents_seq(obs, states, episode_starts.float(), T, B)
+        dist = self._get_action_dist_from_latent(latent_pi)
+        return self.value_net(latent_vf).flatten(), dist.log_prob(actions), dist.entropy()
+
+    def predict_values_recurrent(self, obs: dict, states: tuple, episode_starts: th.Tensor) -> th.Tensor:
+        B = episode_starts.shape[0]
+        _, latent_vf, _ = self._latents_seq(obs, states, episode_starts.view(1, B).float(), 1, B)
+        return self.value_net(latent_vf)
+
+    def predict(self, observation, state=None, episode_start=None, deterministic: bool = False):
+        """SB3-style predict for eval loops: numpy or tensor obs dict; returns (actions numpy, new state).
+        Pass the returned state back next step, and episode_start=1 where a new meta-episode begins."""
+        self.set_training_mode(False)
+        obs = obs_as_tensor(observation, self.device) if not isinstance(next(iter(observation.values())), th.Tensor) \
+            else {k: v.to(self.device) for k, v in observation.items()}
+        B = next(iter(obs.values())).shape[0]
+        if state is None:
+            state = self.initial_state(B)
+            episode_start = np.ones(B, dtype=np.float32)
+        if episode_start is None:
+            episode_start = np.zeros(B, dtype=np.float32)
+        starts = th.as_tensor(np.asarray(episode_start) if not isinstance(episode_start, th.Tensor) else episode_start,
+                              device=self.device).float()
+        with th.no_grad():
+            actions, _, _, state = self.forward_recurrent(obs, state, starts, deterministic=deterministic)
+        return actions.cpu().numpy(), state
+
+    # -- warm start ----------------------------------------------------------------
+    def load_flat_ppo(self, zip_path: str) -> None:
+        """Copy a flat (AsymmetricActorCriticPolicy) RFS PPO checkpoint into this policy. The first MLP layers get zero
+        weights on the LSTM-output columns, so this policy initially computes exactly the flat policy's outputs."""
+        with zipfile.ZipFile(zip_path) as z:
+            sd = th.load(io.BytesIO(z.read("policy.pth")), map_location=self.device)
+        own = self.state_dict()
+        loaded = []
+        with th.no_grad():
+            for k, v in sd.items():
+                if k not in own:
+                    continue
+                tgt = own[k]
+                if tgt.shape == v.shape:
+                    tgt.copy_(v)
+                elif tgt.dim() == 2 and tgt.shape[0] == v.shape[0] and tgt.shape[1] > v.shape[1]:
+                    tgt.zero_()
+                    tgt[:, : v.shape[1]] = v  # features first, LSTM output columns stay zero
+                else:
+                    raise ValueError(f"shape mismatch for {k}: ckpt {tuple(v.shape)} vs policy {tuple(tgt.shape)}")
+                loaded.append(k)
+        self.load_state_dict(own)
+        skipped = sorted(set(own) - set(loaded))
+        print(f"[RecurrentAsymmetricPolicy] warm start from {zip_path}: {len(loaded)} tensors copied; "
+              f"not in ckpt (fresh): {skipped}")

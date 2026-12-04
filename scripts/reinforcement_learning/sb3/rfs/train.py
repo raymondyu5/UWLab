@@ -74,6 +74,19 @@ parser.add_argument("--asymmetric_ac", action="store_true", default=False,
 parser.add_argument("--symmetric_pcd", action="store_true", default=False,
                     help="Symmetric non-privileged: both actor and critic see PCD embedding + joint history only.")
 
+# Recurrent RFS / meta-episodes (RL^2-style; see meta_episode.py, recurrent_policy.py)
+parser.add_argument("--recurrent", action="store_true", default=False,
+                    help="LSTM actor + critic (RecurrentAsymmetricPolicy, RecurrentRFSPPO). Needs --asymmetric_ac and "
+                         "--meta_episodes; cfg ppo.lstm_hidden / ppo.seq_len.")
+parser.add_argument("--meta_episodes", type=int, default=0,
+                    help="Group N consecutive episodes into a meta-episode (same object start pose, one noise level); "
+                         "done only at meta-episode ends. 0 = off.")
+parser.add_argument("--cube_noise", type=str, default=None,
+                    help="'lo:hi': per-meta-episode point-cloud noise level a ~ U[lo, hi] on the object's points only, "
+                         "x' = (1-a) x + a N(0, I). Needs --meta_episodes.")
+parser.add_argument("--init_from", type=str, default=None,
+                    help="Warm-start the recurrent policy from a flat RFS PPO .zip (LSTM inputs zero-initialized).")
+
 # Wandb
 parser.add_argument("--profile_interval", type=int, default=0,
                     help="Print step-timing summary every N steps (0=disabled). Also enables CachedSamplePC timing.")
@@ -135,6 +148,8 @@ from asymmetric_policy import AsymmetricActorCriticPolicy
 from regularized_ppo import RegularizedPPO
 from real_dataset import RealDatasetLoader
 from buffers import GpuDictRolloutBuffer
+from meta_episode import MetaEpisodeManager
+from meta_callbacks import MetaTrainLogCallback
 from uwlab.eval.spawn import load_spawn_cfg
 
 
@@ -278,6 +293,19 @@ def main():
         symmetric_pcd=args_cli.symmetric_pcd,
     )
     rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
+
+    meta = None
+    if args_cli.meta_episodes > 0:
+        lo, hi = (float(x) for x in (args_cli.cube_noise or "0:0").split(":"))
+        meta = MetaEpisodeManager(env.unwrapped, n_episodes=args_cli.meta_episodes, alpha_range=(lo, hi),
+                                  cube_only=True)
+        rfs_env.attach_meta(meta)
+        print(f"[INFO] Meta-episodes: {args_cli.meta_episodes} episodes, object pose pinned, "
+              f"object point-cloud noise a ~ U[{lo}, {hi}]")
+    if args_cli.recurrent:
+        assert args_cli.asymmetric_ac and meta is not None and use_gpu_buffer, \
+            "--recurrent needs --asymmetric_ac, --meta_episodes and gpu_buffer"
+        assert reg_cfg is None, "real-data KL regularization is not supported with --recurrent"
     if args_cli.profile_interval > 0:
         rfs_env.profile_interval = args_cli.profile_interval
         _enable_pcd_timing(env, rfs_env)
@@ -339,16 +367,36 @@ def main():
     )
     dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_kwargs)
 
-    policy_cls = AsymmetricActorCriticPolicy if args_cli.asymmetric_ac else "MultiInputPolicy"
-    agent = RegularizedPPO(
-        policy_cls,
-        sb3_env,
-        **agent_kwargs,
-        rollout_buffer_class=GpuDictRolloutBuffer,
-        rollout_buffer_kwargs={"gpu_buffer": use_gpu_buffer},
-    )
-    if args_cli.checkpoint is not None:
-        agent = RegularizedPPO.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)
+    if args_cli.recurrent:
+        from recurrent_policy import RecurrentAsymmetricPolicy
+        from recurrent_ppo import RecurrentRFSPPO
+        from recurrent_buffer import GpuRecurrentRolloutBuffer
+
+        lstm_hidden = int(ppo_cfg.get("lstm_hidden", 256))
+        agent_kwargs["policy_kwargs"]["lstm_hidden"] = lstm_hidden
+        dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_kwargs)
+        agent = RecurrentRFSPPO(
+            RecurrentAsymmetricPolicy,
+            sb3_env,
+            **agent_kwargs,
+            rollout_buffer_class=GpuRecurrentRolloutBuffer,
+            rollout_buffer_kwargs={"seq_len": int(ppo_cfg.get("seq_len", 50)), "lstm_hidden": lstm_hidden},
+        )
+        if args_cli.checkpoint is not None:
+            agent = RecurrentRFSPPO.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)
+        elif args_cli.init_from is not None:
+            agent.policy.load_flat_ppo(args_cli.init_from)
+    else:
+        policy_cls = AsymmetricActorCriticPolicy if args_cli.asymmetric_ac else "MultiInputPolicy"
+        agent = RegularizedPPO(
+            policy_cls,
+            sb3_env,
+            **agent_kwargs,
+            rollout_buffer_class=GpuDictRolloutBuffer,
+            rollout_buffer_kwargs={"gpu_buffer": use_gpu_buffer},
+        )
+        if args_cli.checkpoint is not None:
+            agent = RegularizedPPO.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)
 
     if args_cli.distributed:
         for param in agent.policy.parameters():
@@ -401,7 +449,11 @@ def main():
 
     callbacks = [reward_term_cb, noise_pred_cb]
     if is_rank0:
-        callbacks.append(eval_cb)
+        if meta is not None:
+            # RFSEvalCallback resets the env (would break meta-episodes / LSTM state): log from training rollouts instead
+            callbacks.append(MetaTrainLogCallback(rfs_env, log_dir=log_dir, save_interval=eval_interval))
+        else:
+            callbacks.append(eval_cb)
 
     with contextlib.suppress(KeyboardInterrupt):
         agent.learn(

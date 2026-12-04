@@ -1,0 +1,153 @@
+"""
+Meta-episodes (RL^2-style) and point-cloud observation noise for the grasp tasks.
+
+A meta-episode is ``n_episodes`` consecutive env episodes that share
+  - the object's start pose (sampled by the env's own reset event at the first episode, re-applied at the next ones), and
+  - one point-cloud noise level ``alpha`` (sampled per meta-episode, or set from outside).
+
+Everything is driven from inside the env reset (the ``reset_object`` event term func is wrapped), so the observations
+computed right after a reset, including the warmup frames, already see the pinned pose and the new noise level, for both
+explicit ``env.reset()`` and the auto-resets inside ``env.step``. All buffers are per env.
+
+``PcNoise`` wraps the policy ``seg_pc`` observation term: x' = (1 - a) x + a * eps, eps ~ N(0, I) redrawn every call, a per
+env; with ``cube_only`` only the object's points are changed (needs ``CachedSamplePC.track_object_mask``, which labels the
+points without changing them).
+"""
+
+from __future__ import annotations
+
+import torch
+
+
+class PcNoise:
+    """Per-env point-cloud observation noise on the ``seg_pc`` policy term."""
+
+    def __init__(self, isaac_env, cube_only: bool = True, group: str = "policy", term: str = "seg_pc"):
+        om = isaac_env.observation_manager
+        names = om._group_obs_term_names[group]
+        if term not in names:
+            raise RuntimeError(f"{group} obs has no {term} term")
+        cfg = om._group_obs_term_cfgs[group][names.index(term)]
+        orig = cfg.func
+        self.sampler = getattr(orig, "__self__", None)  # CachedSamplePC instance
+        if self.sampler is not None and hasattr(self.sampler, "track_object_mask"):
+            self.sampler.track_object_mask = True  # label tracking only; output points and RNG use unchanged
+        self.cube_only = cube_only
+        self.alpha = torch.zeros(isaac_env.num_envs, device=isaac_env.device)
+        self.last_clean = self.last_noisy = self.last_objmask = None
+
+        def noisy_pc(env, **kw):
+            pc = orig(env, **kw)  # (N, 3, P)
+            self.last_clean = pc
+            objmask = getattr(self.sampler, "last_object_mask", None)
+            self.last_objmask = objmask
+            if not bool((self.alpha > 0).any()):
+                out = pc
+            else:
+                a = self.alpha.view(-1, 1, 1).to(pc.dtype)
+                noisy = (1 - a) * pc + a * torch.randn_like(pc)
+                if self.cube_only:
+                    if objmask is None:
+                        raise RuntimeError("cube-only noise needs CachedSamplePC.track_object_mask")
+                    out = torch.where(objmask[:, None, :], noisy, pc)  # only the object's points change
+                else:
+                    out = noisy
+            self.last_noisy = out
+            return out
+
+        cfg.func = noisy_pc
+
+
+class MetaEpisodeManager:
+    """Groups ``n_episodes`` env episodes into one meta-episode with a pinned object pose and one noise level.
+
+    Attributes (all per env, on the env device):
+        inner_idx:     attempt index within the current meta-episode (0 .. n_episodes-1); -1 before the first reset
+        alpha:         point-cloud noise level of the current meta-episode
+        meta_start:    True if the most recent reset of that env started a new meta-episode
+        inner_reset:   True from a reset until the consumer clears it (RFSWrapper clears it after building an obs)
+        pose:          pinned object root pose (world frame, pos + wxyz quat)
+    """
+
+    def __init__(
+        self,
+        isaac_env,
+        n_episodes: int = 3,
+        alpha_range: tuple[float, float] = (0.0, 1.0),
+        cube_only: bool = True,
+        pin_pose: bool = True,
+        object_name: str = "grasp_object",
+        reset_term: str = "reset_object",
+    ):
+        self.env = isaac_env
+        self.n_episodes = int(n_episodes)
+        self.alpha_range = (float(alpha_range[0]), float(alpha_range[1]))
+        self.pin_pose = pin_pose
+        self.object_name = object_name
+        n, dev = isaac_env.num_envs, isaac_env.device
+        self.inner_idx = torch.full((n,), -1, dtype=torch.long, device=dev)
+        self.meta_start = torch.ones(n, dtype=torch.bool, device=dev)
+        self.inner_reset = torch.ones(n, dtype=torch.bool, device=dev)
+        self.pose = torch.zeros(n, 7, device=dev)
+        self.noise = PcNoise(isaac_env, cube_only=cube_only)
+        self.alpha = self.noise.alpha  # same tensor: updated in place
+        # Optional override: callable(env_ids tensor) -> alpha tensor, e.g. fixed per-env levels for evaluation.
+        self.alpha_fn = None
+        self._wrap_reset_event(reset_term)
+
+    def sample_alpha(self, env_ids: torch.Tensor) -> torch.Tensor:
+        if self.alpha_fn is not None:
+            return self.alpha_fn(env_ids).to(self.alpha.device, self.alpha.dtype)
+        lo, hi = self.alpha_range
+        return lo + (hi - lo) * torch.rand(len(env_ids), device=self.alpha.device)
+
+    def force_new_meta(self) -> None:
+        """Make the next reset of every env start a new meta-episode (e.g. at the start of an eval trial)."""
+        self.inner_idx.fill_(-1)
+
+    def _wrap_reset_event(self, reset_term: str) -> None:
+        em = self.env.event_manager
+        names = em._mode_term_names["reset"]
+        if reset_term not in names:
+            raise RuntimeError(f"no reset event term {reset_term!r}; have {names}")
+        cfg = em._mode_term_cfgs["reset"][names.index(reset_term)]
+        orig = cfg.func
+        obj = self.env.scene[self.object_name]
+
+        def hooked(env, env_ids, **kw):
+            # record the pose the original event writes, so it can be pinned for the following attempts
+            captured = {}
+            write = obj.write_root_pose_to_sim
+
+            def recording_write(pose, env_ids=None, **k):
+                captured["pose"] = pose.clone()
+                return write(pose, env_ids=env_ids, **k)
+
+            obj.write_root_pose_to_sim = recording_write
+            try:
+                orig(env, env_ids, **kw)
+            finally:
+                del obj.write_root_pose_to_sim  # back to the class method
+            ids = torch.arange(env.num_envs, device=env.device) if env_ids is None else torch.as_tensor(
+                env_ids, device=env.device, dtype=torch.long)
+            if ids.numel() == 0:
+                return
+            idx = (self.inner_idx[ids] + 1) % self.n_episodes
+            self.inner_idx[ids] = idx
+            new = idx == 0
+            self.meta_start[ids] = new
+            self.inner_reset[ids] = True
+            new_ids, cont_ids = ids[new], ids[~new]
+            if new_ids.numel() > 0:
+                if "pose" in captured:
+                    self.pose[new_ids] = captured["pose"][new]
+                self.alpha[new_ids] = self.sample_alpha(new_ids)
+            if self.pin_pose and cont_ids.numel() > 0:
+                write(self.pose[cont_ids], env_ids=cont_ids)  # velocities were already zeroed by the original event
+
+        cfg.func = hooked
+
+    # -- observation helpers ---------------------------------------------------
+    def ep_onehot(self) -> torch.Tensor:
+        idx = self.inner_idx.clamp(min=0)
+        return torch.nn.functional.one_hot(idx, self.n_episodes).float()

@@ -148,6 +148,10 @@ class RFSWrapper:
         self.last_substep_frames: list | None = None
         self._collect_substep_frames: bool = False
 
+        # Optional meta-episode manager (meta_episode.MetaEpisodeManager), set via attach_meta().
+        self.meta = None
+        self.last_inner_reset: torch.Tensor | None = None  # any env reset during the last step() (inner or meta)
+
         self.policy, metadata = _load_cfm_checkpoint(diffusion_path, self.device)
         self.policy.model = torch.compile(self.policy.model)
         if cfm_num_steps is not None:  # opt-in: fewer RK2 integration steps (changes the policy; needs a quality check)
@@ -273,6 +277,27 @@ class RFSWrapper:
             skip_intermediate_obs=rfs_cfg.get("skip_intermediate_obs", False),
             **kwargs,
         )
+
+    def attach_meta(self, meta) -> None:
+        """Enable meta-episodes: ``done`` fires only when a reset starts a new meta-episode, and the PPO obs get
+        ``meta_*`` keys (ignored by the actor_/critic_ feature extractors; consumed by the recurrent policy):
+          meta_ep_onehot (n_episodes): attempt index; meta_inner_reset (1): first obs after a reset;
+          meta_alpha (1): point-cloud noise level (privileged: critic only in the recurrent policy).
+        Call before building the SB3 vec env (it reads the obs space at construction)."""
+        self.meta = meta
+        space = self.env.unwrapped.single_observation_space["policy"]
+        box = lambda d: gym.spaces.Box(low=-np.inf, high=np.inf, shape=(d,), dtype=np.float32)
+        space.spaces.update({"meta_ep_onehot": box(meta.n_episodes), "meta_inner_reset": box(1), "meta_alpha": box(1)})
+
+    def _add_meta_obs(self, out: dict) -> dict:
+        if self.meta is None:
+            return out
+        m = self.meta
+        out["policy"]["meta_ep_onehot"] = m.ep_onehot()
+        out["policy"]["meta_inner_reset"] = m.inner_reset.float().unsqueeze(-1)
+        out["policy"]["meta_alpha"] = m.alpha.unsqueeze(-1).clone()
+        m.inner_reset.zero_()  # the flag marks only the first PPO obs after a reset
+        return out
 
     @property
     def _needs_pcd_embedding(self) -> bool:
@@ -832,7 +857,9 @@ class RFSWrapper:
             self._ep_rewards[done_idx] = 0.0
 
         # Ensure termination flags align with any mid-chunk resets.
-        terminated = any_reset
+        # With meta-episodes only a reset that starts a new meta-episode is terminal (inner resets bootstrap through).
+        self.last_inner_reset = any_reset
+        terminated = any_reset & self.meta.meta_start if self.meta is not None else any_reset
         truncated = torch.zeros_like(any_reset)
 
         if profiling:
@@ -865,7 +892,7 @@ class RFSWrapper:
             }
             self._prof_record(timings, mem)
 
-        return self._strip_ppo_obs(self.last_obs), rewards, terminated, truncated, info
+        return self._add_meta_obs(self._strip_ppo_obs(self.last_obs)), rewards, terminated, truncated, info
 
     def _do_warmup(self):
         if self.num_warmup_steps <= 0:
@@ -903,7 +930,7 @@ class RFSWrapper:
                      for _ in range(n_past)],
                     maxlen=n_past,
                 )
-        return self._strip_ppo_obs(self.last_obs), info
+        return self._add_meta_obs(self._strip_ppo_obs(self.last_obs)), info
 
     def reset_to_spawn(self, spawn_pose, info=None):
         obs, info = self.reset()  # includes _do_warmup()
@@ -942,7 +969,7 @@ class RFSWrapper:
                 )
         if self._needs_pcd_embedding:
             self.last_pcd_embedding = self._compute_pcd_embedding()
-        return self._strip_ppo_obs(self.last_obs), info
+        return self._add_meta_obs(self._strip_ppo_obs(self.last_obs)), info
 
     def render(self):
         return self.env.render()
