@@ -19,6 +19,7 @@ import viser
 
 ORANGE = np.array([184, 74, 10], np.uint8)
 GREY = np.array([150, 150, 150], np.uint8)
+CUBE_PTS = np.array([137, 43, 93], np.uint8)
 BLUE = (18, 70, 144)
 GREEN = (14, 122, 81)
 CUBE_COLOR = (137, 43, 93)
@@ -46,6 +47,7 @@ def main():
     hand = r["hand_pos"]  # (T, K, 5, 3)
     succ = r["succ"] > 0.5  # (T, K)
     alpha = r["alpha"]
+    objmask = r["pc_objmask"] if "pc_objmask" in r.files and r["pc_objmask"].shape[-1] == noisy.shape[2] else None
     target = r["target"]
     T, K = succ.shape
     first_succ = [int(np.argmax(succ[:, k])) if succ[:, k].any() else None for k in range(K)]
@@ -69,7 +71,7 @@ def main():
         focus = server.gui.add_dropdown("show", options=["all"] + [f"a={x:g}" for x in alpha], initial_value="all")
     server.gui.add_markdown(
         "Point cloud observation: x' = (1-a) x + a N(0, I), fresh noise each step, one a per episode. "
-        "Orange: what the policy saw. Purple box: true cube. Blue: palm + fingertips. Green: target.")
+        "Orange: what the policy saw (cube points in purple when recorded). Purple box: true cube. Blue: palm + fingertips. Green: target.")
 
     tiles = []
     for k in range(K):
@@ -93,9 +95,13 @@ def main():
                 continue
             root = f"/tile{k}"
             pts = noisy[t, k]
+            cols = np.tile(ORANGE, (len(pts), 1))
+            if objmask is not None:  # cube points (the ones noised under cubenoise) in plum
+                cols[objmask[t, k]] = CUBE_PTS
             if crop.value:
-                pts = pts[((pts >= CROP_LO) & (pts <= CROP_HI)).all(1)]
-            h["noisy"] = server.scene.add_point_cloud(f"{root}/noisy", pts, ORANGE, point_size=psize.value,
+                keep = ((pts >= CROP_LO) & (pts <= CROP_HI)).all(1)
+                pts, cols = pts[keep], cols[keep]
+            h["noisy"] = server.scene.add_point_cloud(f"{root}/noisy", pts, cols, point_size=psize.value,
                                                       visible=show_noisy.value)
             h["clean"] = server.scene.add_point_cloud(f"{root}/clean", clean[t, k], GREY, point_size=psize.value,
                                                       visible=show_clean.value)

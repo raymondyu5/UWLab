@@ -40,3 +40,30 @@ Viewer: `~/.venvs/viser/bin/python scripts/eval/viz_pc_noise_viser.py --rec logs
 isaacsim-kernel pins, so it was removed there and websockets restored to 12.0). Grid of the 11 recorded rollouts (one per a),
 synced timeline, noisy (orange) vs clean (grey) cloud, true cube + trail, palm/fingertips, target; `show` dropdown focuses one
 tile. Static snapshots: `scripts/eval/plot_pc_noise_snapshots.py`.
+
+## Cube points only (`--conditions cubenoise`, same levels, 4096 episodes; `logs/eval/cube_pcnoise/run_cube/`)
+Only the cube's points are interpolated toward N(0, I); arm/hand points stay clean. Needed an opt-in label channel in
+`CachedSamplePC` (`track_object_mask`, exposes `last_object_mask`; same points and RNG use, off by default). Verified: non-cube
+points change by exactly 0, cube points get residual std = a, masked points lie within ~7 cm of the true cube centre. The cube is
+only ~71 of the 2048 points (3.5%).
+
+| a | any step: cube-only / whole | first-try: cube-only / whole | end: cube-only / whole | reaches: cube-only / whole |
+|---|---|---|---|---|
+| 0 | 0.80 / 0.80 | 0.73 / 0.73 | 0.72 / 0.71 | 1.09 / 1.06 |
+| 0.02 | 0.79 / 0.76 | 0.72 / 0.69 | 0.75 / 0.65 | 1.09 / 1.13 |
+| 0.03 | 0.73 / 0.67 | 0.64 / 0.56 | 0.65 / 0.56 | 1.24 / 1.28 |
+| 0.05 | 0.60 / 0.47 | 0.48 / 0.36 | 0.49 / 0.33 | 1.53 / 1.47 |
+| 0.075 | 0.37 / 0.18 | 0.23 / 0.14 | 0.21 / 0.05 | 1.83 / 0.96 |
+| 0.1 | 0.21 / 0.10 | 0.14 / 0.09 | 0.08 / 0.01 | 1.58 / 0.61 |
+| 0.2 | 0.07 / 0.02 | 0.05 / 0.02 | 0.01 / 0 | 0.66 / 0.49 |
+| 0.5, 1 | 0 / 0 | 0 / 0 | 0 / 0 | 0.45, 0.10 / 0.14, 0.03 |
+
+- Noising just the cube's 3.5% of points does most of the damage: the collapse happens at the same scale (0.03-0.1); clean
+  arm/hand points only buy ~1.5x more tolerated noise (e.g. any-step 0.60 vs 0.47 at a = 0.05).
+- Failure mode differs: with clean robot points the hand keeps reaching (1.5-1.8 reaches per episode at a = 0.05-0.1, retries)
+  instead of stopping (whole-cloud noise: < 1 reach at a >= 0.075).
+- Side views (`cube_noise_snapshots.png`): at a = 0.1 the noisy cube points are still centred on the true cube (x ~ 0.33) but the
+  hand goes to x ~ 0.6 (typical spawn region): the policy needs a dense cube cluster, it does not use the centroid of a sparse one.
+- Caveat on the interpolation: (1-a) x also shrinks coordinates toward the env origin (robot base) by a factor a (e.g. ~3 cm at
+  a = 0.05 for x ~ 0.6), so part of the effect is a position bias, not pure noise. An additive x + a N(0, I) variant would
+  separate the two.

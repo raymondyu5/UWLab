@@ -29,9 +29,14 @@ for ax, k in zip(axes, ks):
     c = r["pc_clean"][t, k].astype(np.float32)
     n = r["pc_noisy"][t, k].astype(np.float32)
     ax.scatter(c[0], c[2], s=1, c=GREY, alpha=0.35, lw=0, label="clean cloud")
-    ax.scatter(n[0], n[2], s=1.5, c=ORANGE, alpha=0.7, lw=0, label="observed cloud")
+    if "pc_objmask" in r.files and r["pc_objmask"].shape[-1] == n.shape[-1]:
+        om = r["pc_objmask"][t, k]
+        ax.scatter(n[0, ~om], n[2, ~om], s=1.5, c=ORANGE, alpha=0.7, lw=0, label="observed cloud (robot)")
+        ax.scatter(n[0, om], n[2, om], s=4, c=PLUM, alpha=0.9, lw=0, label="observed cloud (cube points)")
+    else:
+        ax.scatter(n[0], n[2], s=1.5, c=ORANGE, alpha=0.7, lw=0, label="observed cloud")
     path = r["cube_pose"][:, k, :3]
-    ax.plot(path[:, 0], path[:, 2], color=PLUM, lw=1.5, label="true cube path (whole episode)")
+    ax.plot(path[:, 0], path[:, 2], color=PLUM, lw=1.5, label="true cube path (whole episode)", alpha=0.8)
     ax.scatter(*r["cube_pose"][t, k, [0, 2]], s=30, c=PLUM, marker="s", zorder=5)
     ax.scatter(r["hand_pos"][t, k, :, 0], r["hand_pos"][t, k, :, 2], s=12, c=BLUE, zorder=5, label="palm + fingertips")
     ax.scatter(r["target"][0], r["target"][2], s=40, c=GREEN, marker="*", zorder=5, label="target")
@@ -43,7 +48,7 @@ for ax, k in zip(axes, ks):
     ax.set_xlabel("x (m)")
 axes[0].set_ylabel("z (m)")
 h, l = axes[0].get_legend_handles_labels()
-fig.legend(h, l, loc="upper center", ncol=5, frameon=False, markerscale=2, fontsize=8)
+fig.legend(h, l, loc="upper center", ncol=6, frameon=False, markerscale=2, fontsize=8)
 fig.text(0.5, 0.01, f"side view at step {t}; observed = (1-a) x + a N(0, I)", ha="center", fontsize=9)
 fig.tight_layout(rect=(0, 0.06, 1, 0.9))
 fig.savefig(a.out, dpi=150)

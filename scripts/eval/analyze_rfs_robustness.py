@@ -126,7 +126,10 @@ def plot_perturbations(res, pol_styles, out, metric="success", fname="perturbati
 def pcnoise_report(d, out):
     """Group pcnoise / cubenoise episodes by noise level a (traces carry pc_alpha (1, N))."""
     rows = []
-    for f in sorted(glob.glob(os.path.join(d, "traces__*__pcnoise.npz")) + glob.glob(os.path.join(d, "traces__*__cubenoise.npz"))):
+    files = []
+    for dd in (d if isinstance(d, (list, tuple)) else [d]):
+        files += glob.glob(os.path.join(dd, "traces__*__pcnoise.npz")) + glob.glob(os.path.join(dd, "traces__*__cubenoise.npz"))
+    for f in sorted(files):
         tr = dict(np.load(f))
         pol = os.path.basename(f).split("__")[1]
         cond = os.path.basename(f)[:-4].split("__")[2]
@@ -139,35 +142,38 @@ def pcnoise_report(d, out):
             rows.append(s)
     if not rows:
         return [], []
-    fig, ax = plt.subplots(figsize=(6.5, 4.2))
-    for pol in sorted({r["policy"] for r in rows}):
-        rr = sorted([r for r in rows if r["policy"] == pol], key=lambda r: r["alpha"])
-        x = np.array([r["alpha"] for r in rr])
-        for k, color, ls, lab in (("success_ever", BLUE, "-", "success at any step"),
-                                  ("first_try", ORANGE, "-", "first-try success"),
-                                  ("success", GREEN, "--", "success at end of episode")):
+    styles = {"cubenoise": (BLUE, "noise on cube points only"), "pcnoise": (ORANGE, "noise on whole cloud")}
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.2), sharey=True)
+    for ax, (k, title) in zip(axes, [("success_ever", "success at any step"), ("first_try", "first-try success"),
+                                     ("success", "success at end of episode")]):
+        for cond in [c for c in styles if any(r["condition"] == c for r in rows)]:
+            rr = sorted([r for r in rows if r["condition"] == cond], key=lambda r: r["alpha"])
+            x = np.array([r["alpha"] for r in rr])
             y = np.array([r[k] for r in rr])
             e = np.array([ci(r[k], r["n_episodes"] - r["n_interrupted"]) for r in rr])
-            ax.plot(x, y, color=color, ls=ls, lw=2, marker="o", ms=5, label=lab)
+            color, lab = styles[cond]
+            ax.plot(x, y, color=color, lw=2, marker="o", ms=5, label=lab)
             ax.fill_between(x, y - e, y + e, color=color, alpha=0.15, lw=0)
-    ax.set_xscale("symlog", linthresh=0.005)
-    ax.set_xticks(x)
-    ax.set_xticklabels([f"{v:g}" for v in x], rotation=45)
-    ax.set_xlim(-0.0005, 1.1)
-    ax.set_ylim(0, 1)
-    ax.set_xlabel("noise level a   (observed cloud = (1-a) x + a N(0, I))")
-    ax.set_ylabel("rate")
-    ax.set_title(f"Point-cloud observation noise, RFS {rows[0]['policy']}")
-    ax.grid(alpha=0.25)
-    ax.legend(frameon=False)
+        ax.set_xscale("symlog", linthresh=0.005)
+        ax.set_xticks(x)
+        ax.set_xticklabels([f"{v:g}" for v in x], rotation=70, fontsize=8)
+        ax.set_xlim(-0.0005, 1.1)
+        ax.set_ylim(0, 1)
+        ax.set_xlabel("noise level a   ((1-a) x + a N(0, I))")
+        ax.set_title(title)
+        ax.grid(alpha=0.25)
+    axes[0].set_ylabel("rate")
+    axes[0].legend(frameon=False, loc="lower left")
+    fig.suptitle(f"Point-cloud observation noise, RFS {rows[0]['policy']}", y=0.99)
     fig.tight_layout()
     fig.savefig(os.path.join(out, "pc_noise.png"), dpi=150)
     plt.close(fig)
-    cols = ["alpha", "success", "success_ever", "first_try", "first_try_given_success", "n_reach", "steps_to_success",
-            "n_episodes"]
+    cols = ["condition", "alpha", "success", "success_ever", "first_try", "first_try_given_success", "n_reach",
+            "steps_to_success", "n_episodes"]
     lines = ["## Point-cloud noise", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
-    for r in sorted(rows, key=lambda r: r["alpha"]):
-        lines.append("| " + " | ".join(f"{r['alpha']:g}" if k == "alpha" else fmt(r, k) for k in cols) + " |")
+    for r in sorted(rows, key=lambda r: (r["condition"], r["alpha"])):
+        lines.append("| " + " | ".join(f"{r['alpha']:g}" if k == "alpha" else r[k] if k == "condition" else fmt(r, k)
+                                       for k in cols) + " |")
     return rows, lines + [""]
 
 
@@ -180,7 +186,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt_dir")
     ap.add_argument("--pert_dir")
-    ap.add_argument("--pcnoise_dir")
+    ap.add_argument("--pcnoise_dir", nargs="*", default=None, help="dirs with pcnoise / cubenoise traces")
     ap.add_argument("--out", required=True)
     ap.add_argument("--main", default="model_000150", help="policy drawn in blue")
     ap.add_argument("--alt", default=None, help="second RFS policy (orange); default: best nominal success_ever")
