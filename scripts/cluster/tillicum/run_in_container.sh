@@ -6,12 +6,14 @@
 B=${UWLAB_DOCKER_DIR:-/gpfs/scrubbed/wph52/UWLab_Docker}
 R=${UWLAB_REMOTE_DIR:-/gpfs/scrubbed/wph52/UWLab}
 JOB=${SLURM_JOB_ID:-interactive}
-for d in isaac-cache-kit isaac-sim-data isaac-cache-ov isaac-cache-pip isaac-cache-gl isaac-cache-compute \
+for d in home isaac-cache-kit isaac-sim-data isaac-cache-ov isaac-cache-pip isaac-cache-gl isaac-cache-compute \
          outputs data_storage hf_cache tmp/$JOB/isaaclab; do mkdir -p $B/$d; done
 mkdir -p $R/logs
 OVERLAY=(); [ "${USE_OVERLAY:-1}" != 0 ] && OVERLAY=(--overlay $B/overlay.img:ro)
 
-apptainer exec --nv "${OVERLAY[@]}" \
+# --fakeroot + --home $B/home:/root mirrors klone, where --fakeroot maps the klone home to /root: pip --user packages
+# (torch_geometric, torch_cluster, zarr, ...) live in $B/home/.local, copied from klone's ~/.local/lib/python3.11.
+apptainer exec --nv --fakeroot --home $B/home:/root "${OVERLAY[@]}" \
   --bind $R/source:/workspace/uwlab/source \
   --bind $R/scripts:/workspace/uwlab/scripts \
   --bind $R/assets:/workspace/uwlab/assets \

@@ -17,6 +17,7 @@ Same local-edit / rsync / Slurm / Apptainer loop as klone ([remote-workflow.md](
 - Why scrubbed: home is 10 GB, and `/gpfs/projects/weirdlab` was full (5 GB free on 2026-12-03). **Scrubbed storage is
   purged when unused**: copy results you want to keep (`pull.sh`), and re-copy the image if it disappears:
   `scp -3 klone:/gscratch/weirdlab/will/UWLab_Docker/{uw-lab_latest.sif,overlay.img} tillicum:/gpfs/scrubbed/wph52/UWLab_Docker/`.
+- `UWLab_Docker/home` is mounted as `/root` (with `--fakeroot`, as on klone). Its `.local/lib/python3.11/site-packages` is a copy of klone's `~/.local/lib/python3.11/site-packages` (torch_geometric, torch_cluster, zarr, ...): re-copy it after installing new `pip --user` packages on klone.
 - Checkpoints are not pushed (logs/ is excluded): rsync the run dirs you need into `logs/` on Tillicum by hand.
 - Slurm: `--account=weirdlab --partition=gpu-h200 --gres=gpu:h200:1`, QoS `normal` (24 h), `debug` (1 h), `long` (7 d).
 
