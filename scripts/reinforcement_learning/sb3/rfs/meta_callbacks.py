@@ -55,6 +55,11 @@ class MetaTrainLogCallback(BaseCallback):
             return 0.0
         return max(0.0, 1.0 - self._rollouts / self.curriculum_rollouts)
 
+    def _on_training_start(self) -> None:
+        # learn() resets the env after this callback was built: take the first attempt's index / noise level now
+        self.att = self.meta.inner_idx.clamp(min=0).clone()
+        self.alpha = self.meta.alpha.clone()
+
     def _on_rollout_start(self) -> None:
         if self.curriculum_rollouts > 0:
             self.meta.set_curriculum(self.curriculum_value())
