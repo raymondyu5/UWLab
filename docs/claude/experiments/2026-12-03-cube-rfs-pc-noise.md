@@ -35,7 +35,7 @@ Run: `eval_rfs_robustness.py --conditions pcnoise --num_envs 512 --num_trials 8 
   (`pc_noise_snapshots.png`) show the fingertips closing ~0.3 m from the true cube at a = 0.1.
 - End-of-episode success falls faster than any-step success at a >= 0.05: lifted cubes are not held to the end.
 
-Viewer: `~/.venvs/viser/bin/python scripts/eval/viz_pc_noise_viser.py --rec logs/eval/cube_pcnoise/run/pcrec__model_000150__pcnoise.npz --port 8080`
+Viewer (both recordings, `recording` dropdown switches whole-cloud / cube-only; `--share` for a public 24 h link): `~/.venvs/viser/bin/python scripts/eval/viz_pc_noise_viser.py --rec logs/eval/cube_pcnoise/run/pcrec__model_000150__pcnoise.npz logs/eval/cube_pcnoise/run_cube/pcrec__model_000150__cubenoise.npz --port 8080 --share`
 (viser 1.1.1 lives in its own venv `~/.venvs/viser`: installing it into `~/.venvs/uwlab` bumped websockets 12 -> 16, which
 isaacsim-kernel pins, so it was removed there and websockets restored to 12.0). Grid of the 11 recorded rollouts (one per a),
 synced timeline, noisy (orange) vs clean (grey) cloud, true cube + trail, palm/fingertips, target; `show` dropdown focuses one
