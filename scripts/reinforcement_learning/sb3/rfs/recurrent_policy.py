@@ -3,15 +3,17 @@ Recurrent asymmetric actor-critic for RFS (LSTM memory in the actor, which outpu
 the critic).
 
 Actor:  f_a = CombinedExtractor(actor_*)                    (same features as the flat AsymmetricActorCriticPolicy)
-        h_a = LSTM_a([f_a, meta_ep_onehot, meta_inner_reset])
-        action mean = action_net(pi_mlp([f_a, h_a])), state-independent log_std
-Critic: f_c = CombinedExtractor(critic_*)
-        h_c = LSTM_c([f_c, meta_ep_onehot, meta_inner_reset, meta_alpha])   (meta_alpha is privileged)
-        value = value_net(vf_mlp([f_c, h_c]))
+        h_a = LSTM_a(LayerNorm([f_a, meta_ep_onehot, meta_inner_reset]))
+        z   = pi_mlp[0](f_a) + g_a * h_proj_a(h_a)              (g_a: scalar gate, initialized to 0)
+        action mean = action_net(pi_mlp[1:](z)), state-independent log_std
+Critic: same with f_c = CombinedExtractor(critic_*), LSTM_c input also gets meta_alpha (privileged), gate g_c.
 
 LSTM states are reset where ``episode_starts`` is 1 (start of a meta-episode). ``load_flat_ppo`` copies a flat RFS PPO
-checkpoint into the MLP heads with zero weights on the LSTM inputs, so at initialization actions and values equal the
-flat policy's exactly; memory is learned on top.
+checkpoint into the MLP heads; with the gates at 0 the initial actions and values equal the flat policy's exactly.
+Why a scalar gate rather than zero-initialized weight columns: Adam moves every fresh parameter by ~lr per step, and a
+freshly initialized LSTM's output is nearly constant across samples, so 256 zero columns act like a bias with ~256x the
+step size and the policy drifts fast (seen in the first 4096-env run: approx_kl > 10 within a few minibatches). A single
+gate opens the memory path at the speed of one parameter.
 
 States are a tuple (h_pi, c_pi, h_vf, c_vf), each (1, B, H).
 """
@@ -68,14 +70,21 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
     def _build_mlp_extractor(self) -> None:
         # Called from ActorCriticPolicy._build before the optimizer is created, so the LSTMs are optimized too.
         H = self.lstm_hidden
-        self.lstm_actor = nn.LSTM(self._pi_feat_dim + self._meta_actor_dim, H)
-        self.lstm_critic = nn.LSTM(self._vf_feat_dim + self._meta_critic_dim, H)
+        in_a, in_c = self._pi_feat_dim + self._meta_actor_dim, self._vf_feat_dim + self._meta_critic_dim
+        self.lstm_norm_actor, self.lstm_norm_critic = nn.LayerNorm(in_a), nn.LayerNorm(in_c)
+        self.lstm_actor = nn.LSTM(in_a, H)
+        self.lstm_critic = nn.LSTM(in_c, H)
         self.mlp_extractor = AsymmetricMlpExtractor(
-            pi_feature_dim=self._pi_feat_dim + H,
-            vf_feature_dim=self._vf_feat_dim + H,
+            pi_feature_dim=self._pi_feat_dim,
+            vf_feature_dim=self._vf_feat_dim,
             net_arch=self.net_arch,
             activation_fn=self.activation_fn,
         )
+        pi0 = self.mlp_extractor.policy_net[0].out_features
+        vf0 = self.mlp_extractor.value_net[0].out_features
+        self.h_proj_actor, self.h_proj_critic = nn.Linear(H, pi0), nn.Linear(H, vf0)
+        self.h_gate_actor = nn.Parameter(th.zeros(1))
+        self.h_gate_critic = nn.Parameter(th.zeros(1))
 
     # -- state helpers -----------------------------------------------------------
     def initial_state(self, n: int, device=None) -> tuple:
@@ -94,12 +103,14 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
     def _latents_seq(self, obs: dict, states: tuple, starts: th.Tensor, T: int, B: int):
         """obs tensors flattened to (T*B, ...); starts (T, B). Returns latent_pi, latent_vf (T*B, ...) and new states."""
         f_a, f_c, m_a, m_c = self._features(obs)
-        x_a = th.cat([f_a, m_a], -1).view(T, B, -1)
-        x_c = th.cat([f_c, m_c], -1).view(T, B, -1)
+        x_a = self.lstm_norm_actor(th.cat([f_a, m_a], -1)).view(T, B, -1)
+        x_c = self.lstm_norm_critic(th.cat([f_c, m_c], -1)).view(T, B, -1)
         h_a, st_a = lstm_masked(self.lstm_actor, x_a, (states[0], states[1]), starts)
         h_c, st_c = lstm_masked(self.lstm_critic, x_c, (states[2], states[3]), starts)
-        latent_pi = self.mlp_extractor.forward_actor(th.cat([f_a, h_a.reshape(T * B, -1)], -1))
-        latent_vf = self.mlp_extractor.forward_critic(th.cat([f_c, h_c.reshape(T * B, -1)], -1))
+        pn, vn = self.mlp_extractor.policy_net, self.mlp_extractor.value_net
+        z_a = pn[0](f_a) + self.h_gate_actor * self.h_proj_actor(h_a.reshape(T * B, -1))
+        z_c = vn[0](f_c) + self.h_gate_critic * self.h_proj_critic(h_c.reshape(T * B, -1))
+        latent_pi, latent_vf = pn[1:](z_a), vn[1:](z_c)
         return latent_pi, latent_vf, (st_a[0], st_a[1], st_c[0], st_c[1])
 
     def forward_recurrent(self, obs: dict, states: tuple, episode_starts: th.Tensor, deterministic: bool = False):
@@ -143,8 +154,8 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
 
     # -- warm start ----------------------------------------------------------------
     def load_flat_ppo(self, zip_path: str) -> None:
-        """Copy a flat (AsymmetricActorCriticPolicy) RFS PPO checkpoint into this policy. The first MLP layers get zero
-        weights on the LSTM-output columns, so this policy initially computes exactly the flat policy's outputs."""
+        """Copy a flat (AsymmetricActorCriticPolicy) RFS PPO checkpoint into this policy (all shapes match). With the
+        LSTM gates at 0 this policy initially computes exactly the flat policy's outputs."""
         with zipfile.ZipFile(zip_path) as z:
             sd = th.load(io.BytesIO(z.read("policy.pth")), map_location=self.device)
         own = self.state_dict()
@@ -156,12 +167,11 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
                 tgt = own[k]
                 if tgt.shape == v.shape:
                     tgt.copy_(v)
-                elif tgt.dim() == 2 and tgt.shape[0] == v.shape[0] and tgt.shape[1] > v.shape[1]:
-                    tgt.zero_()
-                    tgt[:, : v.shape[1]] = v  # features first, LSTM output columns stay zero
                 else:
                     raise ValueError(f"shape mismatch for {k}: ckpt {tuple(v.shape)} vs policy {tuple(tgt.shape)}")
                 loaded.append(k)
+            self.h_gate_actor.zero_()
+            self.h_gate_critic.zero_()
         self.load_state_dict(own)
         skipped = sorted(set(own) - set(loaded))
         print(f"[RecurrentAsymmetricPolicy] warm start from {zip_path}: {len(loaded)} tensors copied; "
