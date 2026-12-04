@@ -186,7 +186,6 @@ class GraspCubeFrankaLeapCfg(grasp_franka_leap.FrankaLeapGraspEnvCfg):
         self.rewards.grasped     = RewTerm(func=simple_rew.rew_grasped,       weight=1.0)
         self.rewards.lifted      = RewTerm(func=simple_rew.rew_lifted,        weight=5.0)
         self.rewards.success     = RewTerm(func=simple_rew.rew_success,       weight=10.0)
-        self.rewards.wrist       = RewTerm(func=simple_rew.rew_wrist_penalty, weight=-2.0)
         self.rewards.joint_vel   = RewTerm(func=simple_rew.rew_joint_vel,     weight=-1e-3)
         self.rewards.action_rate = RewTerm(func=simple_rew.rew_action_rate,   weight=-5e-3)
         self.metrics_spec = {"is_success": simple_rew.rew_success, "is_lifted": simple_rew.rew_lifted, "is_grasped": simple_rew.rew_grasped}
