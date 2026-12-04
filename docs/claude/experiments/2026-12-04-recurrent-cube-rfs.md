@@ -11,7 +11,7 @@ the same cube pose and cube-only noise a ~ U[0,1], gamma 0.995, critic warm-up 1
 | `RecurrentCube_v4_meta3_noise0-1_local_1204_0123` (v4) | local 5090 | h_proj 0, trainable gate at 1 | stopped at rollout 50: Adam drove the actor gate 1 -> 0.001 (memory off again) |
 | `RecurrentCube_v5_meta3_noise0-1_local_1204_0241` (v5) | local 5090 | h_proj 0, gates frozen at 1 | stopped at rollout 206 (ckpts 50-200) for v6 |
 | `RecurrentCube_v6_meta3_noise0-1_curric500_local_1204_0756` (v6) | local 5090 | v5 + equal-length attempts + noise curriculum over 500 rollouts | running |
-| `RecurrentCube_v6_meta3_noise0-1_curric500_h200_566517` (v6, seed 1) | Tillicum H200, job 566517 | same | submitted (v5 jobs 565152/565335 cancelled before starting) |
+| `RecurrentCube_v7_meta3_noise0-1_curric500_h200_566975` (v7, seed 1) | Tillicum H200, job 566975 | v6 + `memory_adam_eps` 1e-8 | submitted (replaced the still-pending v6 seed-1 job 566517) |
 
 ## Eval: v3 @ rollout 150 vs flat ckpt 150 (Tillicum MIG job 565153)
 `metacube`, 300 envs x 4 trials, levels 0..1, 120 meta-episodes per level. Results:
@@ -62,6 +62,13 @@ Any-step success, mean over the 10 levels (full / trunc):
   (`check_meta_episodes.py` PASS: lengths [128]*4, ramp exact, pose pinned within 0.73 cm after warmup).
 - Noise ramps up over the attempts (0, base/2, base at c = 1), decaying to fixed noise over 500 rollouts.
 - Steps to first grasp logged per attempt (training: `meta/first_grasp_steps_att<k>`; eval: compare_metacube.py).
+
+## Why the actor ignores memory: Adam eps (found at v6 rollout 100)
+Adam state in `model_000100.zip`, gradient RMS sqrt(v): actor LSTM W_ih median 8e-8, W_hh 1e-10, h_proj_actor.weight 7e-7,
+all below SB3's Adam eps 1e-5, so Adam's step lr * m / (sqrt(v) + eps) is about 0 for them. The actor W_hh moved 2.6e-5 rms
+between rollouts 50 and 100 (critic W_hh: 2.2e-2). The main actor MLP has grads 3e-4..1e-2 and trains normally.
+Fix: `memory_adam_eps` puts the LSTM/LayerNorm/h_proj params in their own Adam group (cfg
+`arm_rfs_joint_recurrent_memeps_cfg.yaml`, eps 1e-8). Run as v7 on Tillicum.
 
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
