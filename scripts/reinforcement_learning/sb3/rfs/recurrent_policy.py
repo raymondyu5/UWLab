@@ -4,16 +4,21 @@ the critic).
 
 Actor:  f_a = CombinedExtractor(actor_*)                    (same features as the flat AsymmetricActorCriticPolicy)
         h_a = LSTM_a(LayerNorm([f_a, meta_ep_onehot, meta_inner_reset]))
-        z   = pi_mlp[0](f_a) + g_a * h_proj_a(h_a)              (g_a: scalar gate, initialized to 0)
+        z   = pi_mlp[0](f_a) + g_a * h_proj_a(h_a)              (h_proj_a zero-initialized, gate g_a = 1)
         action mean = action_net(pi_mlp[1:](z)), state-independent log_std
 Critic: same with f_c = CombinedExtractor(critic_*), LSTM_c input also gets meta_alpha (privileged), gate g_c.
 
 LSTM states are reset where ``episode_starts`` is 1 (start of a meta-episode). ``load_flat_ppo`` copies a flat RFS PPO
-checkpoint into the MLP heads; with the gates at 0 the initial actions and values equal the flat policy's exactly.
-Why a scalar gate rather than zero-initialized weight columns: Adam moves every fresh parameter by ~lr per step, and a
-freshly initialized LSTM's output is nearly constant across samples, so 256 zero columns act like a bias with ~256x the
-step size and the policy drifts fast (seen in the first 4096-env run: approx_kl > 10 within a few minibatches). A single
-gate opens the memory path at the speed of one parameter.
+checkpoint into the MLP heads; with zero h_proj the initial actions and values equal the flat policy's exactly.
+
+Init history (see docs/claude/implementations/recurrent-rfs.md):
+  v1 zero weight columns for h in pi_mlp[0]: drifted (approx_kl > 9), but the cause was the stale warm-started critic
+     (fixed by the critic warm-up in recurrent_ppo.py), not the columns.
+  v2/v3 h_proj random + scalar gate at 0: chicken-and-egg. With the gate at 0 the LSTM and h_proj get no gradient,
+     and the gate's gradient only sees random LSTM features; the actor gate stayed ~0 for 150 updates (critic gate
+     opened to 0.25, since even random critic features carry alpha). The actor never used memory.
+  v4 (now) ControlNet-style: h_proj zero-initialized, gate 1. h_proj gets gradient from the first step (delta * h),
+     and the LSTM gets gradient as soon as h_proj is nonzero.
 
 States are a tuple (h_pi, c_pi, h_vf, c_vf), each (1, B, H).
 """
@@ -83,8 +88,15 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
         pi0 = self.mlp_extractor.policy_net[0].out_features
         vf0 = self.mlp_extractor.value_net[0].out_features
         self.h_proj_actor, self.h_proj_critic = nn.Linear(H, pi0), nn.Linear(H, vf0)
-        self.h_gate_actor = nn.Parameter(th.zeros(1))
-        self.h_gate_critic = nn.Parameter(th.zeros(1))
+        self.h_gate_actor = nn.Parameter(th.ones(1))
+        self.h_gate_critic = nn.Parameter(th.ones(1))
+        self._zero_h_proj()
+
+    def _zero_h_proj(self) -> None:
+        with th.no_grad():
+            for m in (self.h_proj_actor, self.h_proj_critic):
+                m.weight.zero_()
+                m.bias.zero_()
 
     # -- state helpers -----------------------------------------------------------
     def initial_state(self, n: int, device=None) -> tuple:
@@ -154,8 +166,8 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
 
     # -- warm start ----------------------------------------------------------------
     def load_flat_ppo(self, zip_path: str) -> None:
-        """Copy a flat (AsymmetricActorCriticPolicy) RFS PPO checkpoint into this policy (all shapes match). With the
-        LSTM gates at 0 this policy initially computes exactly the flat policy's outputs."""
+        """Copy a flat (AsymmetricActorCriticPolicy) RFS PPO checkpoint into this policy (all shapes match). With h_proj
+        zero this policy initially computes exactly the flat policy's outputs."""
         with zipfile.ZipFile(zip_path) as z:
             sd = th.load(io.BytesIO(z.read("policy.pth")), map_location=self.device)
         own = self.state_dict()
@@ -170,9 +182,8 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
                 else:
                     raise ValueError(f"shape mismatch for {k}: ckpt {tuple(v.shape)} vs policy {tuple(tgt.shape)}")
                 loaded.append(k)
-            self.h_gate_actor.zero_()
-            self.h_gate_critic.zero_()
         self.load_state_dict(own)
+        self._zero_h_proj()  # ortho_init in ActorCriticPolicy._build does not touch h_proj, but be explicit
         skipped = sorted(set(own) - set(loaded))
         print(f"[RecurrentAsymmetricPolicy] warm start from {zip_path}: {len(loaded)} tensors copied; "
               f"not in ckpt (fresh): {skipped}")

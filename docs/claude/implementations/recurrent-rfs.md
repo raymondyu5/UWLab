@@ -25,18 +25,25 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
   - The default path (no meta) is unchanged.
 - **recurrent_policy.py** (`RecurrentAsymmetricPolicy`, subclass of `AsymmetricActorCriticPolicy`)
   - Actor: `h_a = LSTM_a(LayerNorm([f_a, ep_onehot, inner_reset]))`, then
-    `pi_mlp[1:](pi_mlp[0](f_a) + g_a * h_proj_a(h_a))`, where `g_a` is a scalar gate initialized to 0.
-  - Critic: the same, with `alpha` added to the LSTM input and its own gate `g_c`.
+    `pi_mlp[1:](pi_mlp[0](f_a) + g_a * h_proj_a(h_a))`.
+  - Critic: the same, with `alpha` added to the LSTM input.
   - Hidden size 256, separate LSTMs. State resets at meta-episode starts by masking.
-  - `load_flat_ppo(zip)` copies a flat checkpoint (every shape matches). With the gates at 0, the initial outputs equal
-    the flat policy's exactly (verified: max diff 0.0).
-  - **Why a gate (v2, 2026-12-03).** The first version fed `[f, h]` into `pi_mlp` and zero-filled the h columns.
-    - A freshly initialized LSTM's output is nearly constant across samples, and Adam moves each of the 256 new
-      columns by about lr per step. Together they act like a bias with about 256x the step size.
-    - The first 4096-env run drifted: approx_kl above 10 within a few minibatches of the second update, and attempt-1
-      success fell from 0.08 to 0.02 by rollout 3. It was stopped (`logs/rfs/ABANDONED_RecurrentCube_local_1203_2104_zerocols`).
-    - A single gate opens the memory path at the speed of one parameter.
+  - `load_flat_ppo(zip)` copies a flat checkpoint (every shape matches). Because `h_proj` starts at 0, the initial
+    outputs equal the flat policy's exactly (verified: max diff 0.0).
+  - **How the memory path is initialized** (see the docstring in recurrent_policy.py):
+    - **v1:** zero weight columns for `h` in `pi_mlp[0]`. The run drifted (approx_kl above 9). The cause was the stale
+      warm-started critic, now fixed by the critic warm-up, not the columns.
+    - **v2/v3:** `h_proj` random and a scalar gate starting at 0. This is a chicken-and-egg design: with the gate at
+      0, the LSTM and `h_proj` get no gradient.
+      - Over 150 updates the actor gate stayed at about 0 and the actor LSTM weights stayed at their initial values.
+        The critic gate opened to 0.25.
+      - So the local v3 run (`RecurrentCube_meta3_noise0-1_local_1203_2129`) is effectively a flat policy fine-tuned
+        on cube noise, and it is kept as the no-memory control.
+    - **v4 (current):** `h_proj` starts at 0 and the gate is 1 (the zero-init trick from ControlNet). `h_proj` gets
+      gradient from the first step, and the LSTM as soon as `h_proj` is nonzero (checked).
 - **recurrent_buffer.py / recurrent_ppo.py**
+  - Critic warm-up (`ppo.critic_warmup: 10`): the first 10 updates train only the critic. The flat reference
+    resumed from ckpt 150 never early-stops, while without warm-up the recurrent run reached KL above 9 within an epoch.
   - The buffer stores LSTM states at the start of each 50-step segment. Minibatches are whole segments (4096
     samples = 81 segments), so the update is truncated BPTT.
   - `RecurrentRFSPPO` uses the same clipped loss as RegularizedPPO; real-data KL regularization isn't supported.

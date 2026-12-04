@@ -263,6 +263,22 @@ class RecurrentModel:
         return act, {}
 
 
+def portable_custom_objects(path: str, env=None) -> dict:
+    """custom_objects for SB3 .load() that skip unpickling everything not needed for inference (spaces, schedules,
+    buffers, _last_obs): checkpoints pickled under numpy 2 (local venv) otherwise fail in the numpy 1 container
+    ('No module named numpy._core'). Only policy_class / policy_kwargs / rollout_buffer_class are unpickled."""
+    import zipfile
+    data = json.loads(zipfile.ZipFile(path).read("data"))
+    keep = {"policy_class", "policy_kwargs", "rollout_buffer_class"}
+    co = {k: None for k, v in data.items() if isinstance(v, dict) and ":serialized:" in v and k not in keep}
+    co["lr_schedule"] = lambda _: 3e-4
+    co["clip_range"] = lambda _: 0.2
+    if env is not None:
+        co["observation_space"] = env.observation_space
+        co["action_space"] = env.action_space
+    return co
+
+
 def is_recurrent_zip(path: str) -> bool:
     import io
     import zipfile
@@ -428,13 +444,21 @@ def main():
             model, tag = BasePolicy(rfs_env), "base"
         elif recurrent[pol]:
             from recurrent_ppo import RecurrentRFSPPO
-            model = RecurrentModel(RecurrentRFSPPO.load(pol, env=sb3_env, print_system_info=False))
+            model = RecurrentModel(RecurrentRFSPPO.load(pol, env=sb3_env, print_system_info=False,
+                                                        custom_objects=portable_custom_objects(pol, sb3_env)))
             tag = os.path.basename(os.path.dirname(pol)) + "__" + os.path.splitext(os.path.basename(pol))[0]
         else:
-            co = {"policy_class": AsymmetricActorCriticPolicy} if asym else None
             # with meta-episodes the env obs has extra meta_* keys, so skip SB3's space check and filter keys instead
-            model = FlatModel(PPO.load(pol, env=None if meta is not None else sb3_env, custom_objects=co,
-                                       print_system_info=False, device=rfs_env.device))
+            co = portable_custom_objects(pol, None if meta is not None else sb3_env)
+            if asym:
+                co["policy_class"] = AsymmetricActorCriticPolicy
+            if meta is not None:  # flat policy: its own (pre-meta) obs space = the env's minus the meta_* keys
+                import gymnasium as _gym
+                co["observation_space"] = _gym.spaces.Dict(
+                    {k: v for k, v in sb3_env.observation_space.spaces.items() if not k.startswith("meta_")})
+                co["action_space"] = sb3_env.action_space
+            model = FlatModel(PPO.load(pol, env=None, custom_objects=co, print_system_info=False,
+                                       device=rfs_env.device))
             tag = os.path.splitext(os.path.basename(pol))[0]
         for cond in conds:
             t0 = time.time()
