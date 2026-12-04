@@ -76,6 +76,23 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
 - The critic's `meta_alpha` is the attempt's alpha. Success bins in `meta_train.jsonl` also use the attempt's alpha.
 - Also logged per attempt (and per bin): grasp rate and policy steps to the first grasp (`is_grasped`).
 
+## v8 design (2026-12-04, user spec)
+- Meta-episode = 3 episodes, cube pose pinned; noise level resampled at every episode (`--per_episode_noise`,
+  U[0, 1], cube points only, no curriculum).
+- `--base_clean_pc`: the CFM base policy sees the clean cloud; the PPO actor (steering noise + residual) gets the
+  embedding of the noisy cloud. The idea is to separate motor control (base) from mode selection (steering), like
+  picking a class in Fashion-MNIST.
+  - Alternative: the base sees the noisy cloud too. That gives it more behaviors, but it's worse at the task and
+    harder to search; it's the default without the flag.
+- `memory_inputs: proprio` (cfg `arm_rfs_joint_recurrent_v8_cfg.yaml`):
+  - The actor LSTM sees only `meta_proprio` (joint pos), `meta_prev_action` (last executed action), symlog
+    `meta_prev_reward`, the attempt one-hot and the reset flag. It does not see the point cloud.
+  - Its output still enters the actor MLP through the zero-initialized `h_proj`.
+  - The memory params use Adam eps 1e-8.
+  - The critic LSTM is unchanged.
+- Goal metric: fewer steps to first success on later attempts. Logged as `meta/first_success_steps_att<k>`; also in
+  `compare_metacube.py`.
+
 ## Eval
 - `scripts/eval/eval_rfs_robustness.py` detects recurrent zips (lstm_* keys) and threads the state through.
 - Condition `metacube`: each trial is one meta-episode of 3 attempts, with a fixed per env from `--meta_levels`. Traces
