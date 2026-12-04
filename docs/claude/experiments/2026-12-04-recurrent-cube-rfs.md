@@ -9,8 +9,9 @@ the same cube pose and cube-only noise a ~ U[0,1], gamma 0.995, critic warm-up 1
 |---|---|---|---|
 | `RecurrentCube_meta3_noise0-1_local_1203_2129` (v3) | local 5090 | h_proj random, gate 0 | stopped at rollout ~153; actor gate stayed ~0, LSTM weights unchanged -> **no-memory control** (flat policy fine-tuned on noise) |
 | `RecurrentCube_v4_meta3_noise0-1_local_1204_0123` (v4) | local 5090 | h_proj 0, trainable gate at 1 | stopped at rollout 50: Adam drove the actor gate 1 -> 0.001 (memory off again) |
-| `RecurrentCube_v5_meta3_noise0-1_local_1204_0241` (v5) | local 5090 | h_proj 0, gates frozen at 1 | running, ~90 s/rollout; log `logs/recurrent_rfs/<run>.log` |
-| `RecurrentCube_v5_meta3_noise0-1_h200_565335` (v5) | Tillicum H200, job 565335 | v5 | queued (v4 job 565152 cancelled before it started) |
+| `RecurrentCube_v5_meta3_noise0-1_local_1204_0241` (v5) | local 5090 | h_proj 0, gates frozen at 1 | stopped at rollout 206 (ckpts 50-200) for v6 |
+| `RecurrentCube_v6_meta3_noise0-1_curric500_local_1204_0756` (v6) | local 5090 | v5 + equal-length attempts + noise curriculum over 500 rollouts | running |
+| `RecurrentCube_v6_meta3_noise0-1_curric500_h200_566517` (v6, seed 1) | Tillicum H200, job 566517 | same | submitted (v5 jobs 565152/565335 cancelled before starting) |
 
 ## Eval: v3 @ rollout 150 vs flat ckpt 150 (Tillicum MIG job 565153)
 `metacube`, 300 envs x 4 trials, levels 0..1, 120 meta-episodes per level. Results:
@@ -55,6 +56,12 @@ Any-step success, mean over the 10 levels (full / trunc):
   Nominal (a=0) is still 0.66 at attempt 1 vs flat 0.72.
 - Memory weights at rollout 150 barely moved: h_proj_actor std 0.0065 (init 0), actor LSTM W_ih std 0.0378 (init
   0.0361), W_hh unchanged. The memory path is open but the actor isn't using it yet.
+
+## v6 (2026-12-04, user request)
+- All attempts the same length (warmup after auto-resets, 128 policy steps each). Smoke test: Tillicum job 566496
+  (`check_meta_episodes.py` PASS: lengths [128]*4, ramp exact, pose pinned within 0.73 cm after warmup).
+- Noise ramps up over the attempts (0, base/2, base at c = 1), decaying to fixed noise over 500 rollouts.
+- Steps to first grasp logged per attempt (training: `meta/first_grasp_steps_att<k>`; eval: compare_metacube.py).
 
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity

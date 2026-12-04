@@ -44,6 +44,7 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
       trainable, and under Adam a scalar moves about lr per step whenever its gradient sign is consistent: by rollout 50
       the actor gate was 0.001 (h_proj_actor std 0.003, actor LSTM still at init). Critic gate 0.91, critic memory in use.
     - **v5 (current):** v4 with both gates frozen at 1 (`requires_grad=False`, still saved so older checkpoints load).
+    - v6 runs = v5 policy + equal-length attempts + noise curriculum.
 - **recurrent_buffer.py / recurrent_ppo.py**
   - Critic warm-up (`ppo.critic_warmup: 10`): the first 10 updates train only the critic. The flat reference
     resumed from ckpt 150 never early-stops, while without warm-up the recurrent run reached KL above 9 within an epoch.
@@ -60,9 +61,20 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
 
 ## Episode structure
 - Episodes end only on timeout, and all envs reset in lockstep, so meta-episodes are aligned.
-- The first episode after an explicit `reset()` runs 128 policy steps after warmup (15 internal plus 5 external).
-- Auto-reset episodes have no warmup and run the full 148 steps. A meta-episode is therefore 424 steps at the start,
-  444 after that.
+- Since 2026-12-04 (`RFSWrapper.warmup_on_auto_reset`, turned on by `attach_meta`) every auto-reset is followed by the
+  same warmup as an explicit `reset()` (15 internal + 5 external steps, holding the reset pose). Every attempt is
+  128 policy steps; a meta-episode is 384. Before that, attempt 1 had 128 steps and auto-reset attempts 148, which
+  confounded attempt-vs-attempt comparisons (v3-v5 runs and their evals).
+- With a partial reset (not in lockstep) the warmup is skipped with a one-time warning.
+
+## Noise curriculum (`--noise_curriculum N`)
+- `MetaEpisodeManager.base_alpha` ~ U[lo, hi] per meta-episode; attempt k (0-based) of n gets
+  `alpha = base * (1 - c (n-1-k)/(n-1))`, so with c = 1 the three attempts get 0, base/2, base.
+- Early attempts see the cube more clearly, so the policy succeeds more often early in training, and later attempts
+  reward remembering where the cube was.
+- `MetaTrainLogCallback` sets c = max(0, 1 - rollout/N) at every rollout start. c = 0 in evaluation.
+- The critic's `meta_alpha` is the attempt's alpha. Success bins in `meta_train.jsonl` also use the attempt's alpha.
+- Also logged per attempt (and per bin): grasp rate and policy steps to the first grasp (`is_grasped`).
 
 ## Eval
 - `scripts/eval/eval_rfs_robustness.py` detects recurrent zips (lstm_* keys) and threads the state through.
