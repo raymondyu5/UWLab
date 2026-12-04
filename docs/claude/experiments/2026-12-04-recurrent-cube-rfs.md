@@ -8,8 +8,9 @@ the same cube pose and cube-only noise a ~ U[0,1], gamma 0.995, critic warm-up 1
 | run | where | init of memory path | status |
 |---|---|---|---|
 | `RecurrentCube_meta3_noise0-1_local_1203_2129` (v3) | local 5090 | h_proj random, gate 0 | stopped at rollout ~153; actor gate stayed ~0, LSTM weights unchanged -> **no-memory control** (flat policy fine-tuned on noise) |
-| `RecurrentCube_v4_meta3_noise0-1_local_1204_0123` (v4) | local 5090 | h_proj 0, gate 1 (ControlNet) | running, ~90 s/rollout; log `logs/recurrent_rfs/<run>.log` |
-| `RecurrentCube_meta3_noise0-1_h200_565152` (v4) | Tillicum H200, job 565152 | v4 | queued |
+| `RecurrentCube_v4_meta3_noise0-1_local_1204_0123` (v4) | local 5090 | h_proj 0, trainable gate at 1 | stopped at rollout 50: Adam drove the actor gate 1 -> 0.001 (memory off again) |
+| `RecurrentCube_v5_meta3_noise0-1_local_1204_0241` (v5) | local 5090 | h_proj 0, gates frozen at 1 | running, ~90 s/rollout; log `logs/recurrent_rfs/<run>.log` |
+| `RecurrentCube_v5_meta3_noise0-1_h200_565335` (v5) | Tillicum H200, job 565335 | v5 | queued (v4 job 565152 cancelled before it started) |
 
 ## Eval: v3 @ rollout 150 vs flat ckpt 150 (Tillicum MIG job 565153)
 `metacube`, 300 envs x 4 trials, levels 0..1, 120 meta-episodes per level. Results:
@@ -36,7 +37,27 @@ Any-step success, attempt 1 / attempt 3:
   has 128 policy steps (after warmup), attempts 2-3 have 148. Compare attempts at equal length (truncate to 128) before
   reading this as learning across attempts.
 
+## Eval: v5 @ rollout 150 vs v3 @ 150 vs flat ckpt 150 (Tillicum MIG job 566296)
+Same metacube settings. `scripts/eval/compare_metacube.py` -> `logs/eval/recurrent_cube/compare_v5_v3_flat/`
+(`compare_metacube.{png,md}`). Attempt 1 records 123 steps, attempts 2-3 143; "trunc" = first 123 steps of every attempt.
+
+Any-step success, mean over the 10 levels (full / trunc):
+
+| policy | att1 | att2 | att3 | att3 - att1, trunc, paired |
+|---|---|---|---|---|
+| v5@150 | 0.404 | 0.445 / 0.426 | 0.420 / 0.400 | -0.004 |
+| v3@150 | 0.393 | 0.419 / 0.375 | 0.440 / 0.386 | -0.007 |
+| flat ckpt 150 | 0.259 | 0.276 / 0.262 | 0.283 / 0.272 | +0.013 |
+
+- **No learning across attempts for any policy.** With equal lengths, the attempt 1 -> 3 gain vanishes (it was the
+  20 extra steps). Per-level paired gains are within +-2 standard errors of 0.
+- v5 vs v3: at a = 0.1-0.2, v5 is somewhat better on attempts 1-2 (a=0.1: 0.60/0.73 vs 0.49/0.62); elsewhere they are about equal. Both are 1.5x flat on average.
+  Nominal (a=0) is still 0.66 at attempt 1 vs flat 0.72.
+- Memory weights at rollout 150 barely moved: h_proj_actor std 0.0065 (init 0), actor LSTM W_ih std 0.0378 (init
+  0.0361), W_hh unchanged. The memory path is open but the actor isn't using it yet.
+
 ## Next
-- v4: check at model_000050 that h_proj_actor / lstm_actor moved; metacube-eval v4 checkpoints against this v3 control
-  and flat ckpt 150 (`scripts/cluster/tillicum/eval_recurrent_meta.sbatch` on gpu-h200-mig).
-- Add the equal-length (128-step) attempt metric to analyze_rfs_robustness.py.
+- If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
+  baseline with an explicit temporal average of cube points (tests whether memory helps here at all; noise is redrawn
+  every step, so averaging should denoise).
+- Evaluate later v5 checkpoints (local and Tillicum).
