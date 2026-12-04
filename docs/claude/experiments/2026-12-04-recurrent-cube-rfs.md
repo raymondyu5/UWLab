@@ -11,7 +11,9 @@ the same cube pose and cube-only noise a ~ U[0,1], gamma 0.995, critic warm-up 1
 | `RecurrentCube_v4_meta3_noise0-1_local_1204_0123` (v4) | local 5090 | h_proj 0, trainable gate at 1 | stopped at rollout 50: Adam drove the actor gate 1 -> 0.001 (memory off again) |
 | `RecurrentCube_v5_meta3_noise0-1_local_1204_0241` (v5) | local 5090 | h_proj 0, gates frozen at 1 | stopped at rollout 206 (ckpts 50-200) for v6 |
 | `RecurrentCube_v6_meta3_noise0-1_curric500_local_1204_0756` (v6) | local 5090 | v5 + equal-length attempts + noise curriculum over 500 rollouts | stopped at rollout 134 (ckpts 50, 100): memory not training (Adam eps) |
-| `RecurrentCube_v7_meta3_noise0-1_curric500_local_1204_1136` (v7) | local 5090 | v6 + `memory_adam_eps` 1e-8 | running |
+| `RecurrentCube_v7_meta3_noise0-1_curric500_local_1204_1136` (v7) | local 5090 | v6 + `memory_adam_eps` 1e-8 | stopped at rollout 70 (ckpt 50) for v8: memory weights moving, no success gain yet |
+| `RecurrentCube_v8_cleanbase_local_1204_1328` (v8) | local 5090 | per-episode noise, base sees clean cloud, actor LSTM = proprio/action/reward, no wrist reward | running |
+| `RecurrentCube_v8_noisybase_meta3_noise0-1_curric0_h200_567444` (v8, seed 1) | Tillicum H200 | same, but the base policy sees the noisy cloud | submitted (replaced pending v7 job 566975) |
 | `RecurrentCube_v7_meta3_noise0-1_curric500_h200_566975` (v7, seed 1) | Tillicum H200, job 566975 | v6 + `memory_adam_eps` 1e-8 | submitted (replaced the still-pending v6 seed-1 job 566517) |
 
 ## Eval: v3 @ rollout 150 vs flat ckpt 150 (Tillicum MIG job 565153)
@@ -70,6 +72,13 @@ all below SB3's Adam eps 1e-5, so Adam's step lr * m / (sqrt(v) + eps) is about 
 between rollouts 50 and 100 (critic W_hh: 2.2e-2). The main actor MLP has grads 3e-4..1e-2 and trains normally.
 Fix: `memory_adam_eps` puts the LSTM/LayerNorm/h_proj params in their own Adam group (cfg
 `arm_rfs_joint_recurrent_memeps_cfg.yaml`, eps 1e-8). Run as v7 on Tillicum.
+
+## v8 (user spec, 2026-12-04)
+See docs/claude/implementations/recurrent-rfs.md "v8 design". The cube task's wrist reward term was removed:
+`rew_wrist_penalty` returns -1 on table contact and was registered with weight -2, so pressing the wrist into the
+table was rewarded. Local env check (`check_meta_episodes.py --curriculum 0 --per_episode --base_clean_pc`) PASS:
+attempts of 128 steps, noise resampled each episode, CFM input equals the clean cloud exactly, noise only on cube
+points. Goal metric: steps to first success per attempt (`meta/first_success_steps_att<k>`).
 
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
