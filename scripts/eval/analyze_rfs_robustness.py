@@ -177,6 +177,66 @@ def pcnoise_report(d, out):
     return rows, lines + [""]
 
 
+BLUE_SHADES = ["#8FB3E3", "#3F73BF", "#124690", "#0A2A5A"]  # light -> dark (attempt 1, 2, 3, ...)
+GREY_SHADES = ["#C8C8C8", "#9A9A9A", "#6B6B6B", "#404040"]
+
+
+def metacube_report(dirs, out, main=None, base="model_000150"):
+    """Meta-episode eval (condition metacube_att<k>): success vs cube-noise level a per attempt.
+    main (blue shades): recurrent policy tag (default: first tag that is not ``base``); base (grey shades)."""
+    rows = []
+    for dd in dirs:
+        for f in sorted(glob.glob(os.path.join(dd, "traces__*__metacube_att*.npz"))):
+            parts = os.path.basename(f)[:-4].split("__")
+            pol, cond = "__".join(parts[1:-1]), parts[-1]
+            att = int(cond.split("_att")[1])
+            tr = dict(np.load(f))
+            alpha = tr.pop("pc_alpha")[0]
+            ep = episode_metrics(tr)
+            for a_ in np.unique(alpha):
+                m = alpha == a_
+                r = summarize({k: v[m] for k, v in ep.items()})
+                r.update(policy=pol, attempt=att, alpha=float(a_))
+                rows.append(r)
+    if not rows:
+        return [], []
+    pols = sorted({r["policy"] for r in rows})
+    main = main or next((p for p in pols if p != base), pols[0])
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.4), sharey=True)
+    for ax, (k, title) in zip(axes, [("success_ever", "success at any step"), ("first_try", "first-try success"),
+                                     ("success", "success at end of episode")]):
+        for pol, shades, lw in ((base, GREY_SHADES, 1.5), (main, BLUE_SHADES, 2.2)):
+            for att in sorted({r["attempt"] for r in rows if r["policy"] == pol}):
+                rr = sorted([r for r in rows if r["policy"] == pol and r["attempt"] == att], key=lambda r: r["alpha"])
+                x = np.array([r["alpha"] for r in rr])
+                y = np.array([r[k] for r in rr])
+                e = np.array([ci(r[k], max(r["n_episodes"] - r["n_interrupted"], 1)) for r in rr])
+                c = shades[min(att - 1, len(shades) - 1)]
+                name = "recurrent RFS" if pol == main else f"flat RFS {pol}"
+                ax.plot(x, y, color=c, lw=lw, marker="o", ms=4, label=f"{name}, attempt {att}")
+                ax.fill_between(x, y - e, y + e, color=c, alpha=0.12, lw=0)
+        ax.set_xscale("symlog", linthresh=0.02)
+        ax.set_xticks(x)
+        ax.set_xticklabels([f"{v:g}" for v in x], rotation=70, fontsize=8)
+        ax.set_ylim(0, 1)
+        ax.set_xlabel("cube point noise a   ((1-a) x + a N(0, I), cube points only)")
+        ax.set_title(title)
+        ax.grid(alpha=0.25)
+    axes[0].set_ylabel("rate")
+    axes[0].legend(frameon=False, fontsize=7, loc="upper right")
+    fig.suptitle(f"Meta-episodes (same cube pose and noise for all attempts): {main} vs {base}", y=0.99)
+    fig.tight_layout()
+    fig.savefig(os.path.join(out, "meta_cube_noise.png"), dpi=150)
+    plt.close(fig)
+    cols = ["policy", "attempt", "alpha", "success", "success_ever", "first_try", "n_reach", "steps_to_success",
+            "n_episodes"]
+    lines = ["## Meta-episodes (metacube)", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for r in sorted(rows, key=lambda r: (r["policy"], r["alpha"], r["attempt"])):
+        lines.append("| " + " | ".join(r[k] if k == "policy" else str(r[k]) if k == "attempt" else
+                                       f"{r[k]:g}" if k == "alpha" else fmt(r, k) for k in cols) + " |")
+    return rows, lines + [""]
+
+
 def fmt(s, k):
     v = s.get(k)
     return "-" if v is None else f"{v:.3f}"
@@ -187,6 +247,8 @@ def main():
     ap.add_argument("--ckpt_dir")
     ap.add_argument("--pert_dir")
     ap.add_argument("--pcnoise_dir", nargs="*", default=None, help="dirs with pcnoise / cubenoise traces")
+    ap.add_argument("--meta_dir", nargs="*", default=None, help="dirs with metacube_att<k> traces")
+    ap.add_argument("--meta_main", default=None, help="recurrent policy tag for the meta plot (blue)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--main", default="model_000150", help="policy drawn in blue")
     ap.add_argument("--alt", default=None, help="second RFS policy (orange); default: best nominal success_ever")
@@ -232,6 +294,10 @@ def main():
         rows, pl = pcnoise_report(a.pcnoise_dir, a.out)
         allres["pcnoise"] = rows
         lines += pl
+    if a.meta_dir:
+        rows, ml = metacube_report(a.meta_dir, a.out, main=a.meta_main, base=a.main)
+        allres["metacube"] = rows
+        lines += ml
     open(os.path.join(a.out, "summary.md"), "w").write("\n".join(lines))
     json.dump(allres, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     print("\n".join(lines))
