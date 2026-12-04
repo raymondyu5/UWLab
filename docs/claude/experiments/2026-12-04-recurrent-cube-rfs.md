@@ -85,6 +85,15 @@ table was rewarded. Local env check (`check_meta_episodes.py --curriculum 0 --pe
 attempts of 128 steps, noise resampled each episode, CFM input equals the clean cloud exactly, noise only on cube
 points. Goal metric: steps to first success per attempt (`meta/first_success_steps_att<k>`).
 
+### v8 at rollout 50 (local)
+- Memory weights moving faster than v7: h_proj_actor std 0.044 (v7 0.034), actor LSTM W_ih std 0.118 (init ~0.036; v7 0.055).
+- Training success over rollouts 41-50, by attempt (1/2/3): v8 0.729/0.208/0.112, v6 0.704/0.181/0.099, v7 0.693/0.172/0.093.
+  Attempt 3 by noise bin (0-.05/.05-.1/.1-.2/.2-.5/.5-1): v8 0.78/0.61/0.26/0.06/0.00, v6 0.79/0.57/0.20/0.04/0.00.
+  Curriculum is still 0.9 here, so attempt 1 is nearly clean; per-attempt rates are not yet comparable across attempts.
+- Steps to first success (successful episodes), by attempt: 49.8/57.9/58.3. Attempt 3 by bin: 48/54/70/68/80. No sign yet
+  of later attempts being faster at a fixed noise level (needs the metacube eval with c = 0).
+- Curves: `logs/eval/recurrent_cube/curves/v8_learning_curve.png`.
+
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
   baseline with an explicit temporal average of cube points (tests whether memory helps here at all; noise is redrawn
