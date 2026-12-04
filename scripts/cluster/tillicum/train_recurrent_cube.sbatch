@@ -16,7 +16,7 @@
 cd /gpfs/scrubbed/wph52/UWLab
 nvidia-smi --query-gpu=name,driver_version --format=csv
 NUM_ENVS=${NUM_ENVS:-4096}
-RUN=RecurrentCube_meta3_noise0-1_h200_${SLURM_JOB_ID}
+RUN=RecurrentCube_v5_meta3_noise0-1_h200_${SLURM_JOB_ID}
 bash scripts/cluster/tillicum/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/sb3/rfs/train.py \
   --task UW-FrankaLeap-GraspCube-JointAbs-v0 --num_envs $NUM_ENVS \
   --diffusion_path logs/base/bc_cfm_pcd_cube_base70_retry40_0508_absjoint_h16_hist4_extnoise_fast \
