@@ -74,7 +74,7 @@ def plot_ckpt_sweep(res, out):
         ax.grid(alpha=0.25)
         ax.set_ylim(0, 1)
     axes[0].set_ylabel("rate")
-    axes[0].legend(frameon=False, loc="lower right")
+    axes[0].legend(frameon=False, loc="center right")
     fig.tight_layout()
     fig.savefig(os.path.join(out, "ckpt_sweep.png"), dpi=150)
     plt.close(fig)
@@ -116,8 +116,9 @@ def plot_perturbations(res, pol_styles, out, metric="success", fname="perturbati
         ax.grid(alpha=0.25)
     for ax in axes[:, 0]:
         ax.set_ylabel(dict(METRICS)[metric])
-    axes.flat[0].legend(frameon=False, loc="lower left", fontsize=8)
-    fig.tight_layout()
+    h, l = axes.flat[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", ncol=len(l), frameon=False, bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
     fig.savefig(os.path.join(out, fname), dpi=150)
     plt.close(fig)
 
