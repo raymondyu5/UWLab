@@ -10,7 +10,8 @@ the same cube pose and cube-only noise a ~ U[0,1], gamma 0.995, critic warm-up 1
 | `RecurrentCube_meta3_noise0-1_local_1203_2129` (v3) | local 5090 | h_proj random, gate 0 | stopped at rollout ~153; actor gate stayed ~0, LSTM weights unchanged -> **no-memory control** (flat policy fine-tuned on noise) |
 | `RecurrentCube_v4_meta3_noise0-1_local_1204_0123` (v4) | local 5090 | h_proj 0, trainable gate at 1 | stopped at rollout 50: Adam drove the actor gate 1 -> 0.001 (memory off again) |
 | `RecurrentCube_v5_meta3_noise0-1_local_1204_0241` (v5) | local 5090 | h_proj 0, gates frozen at 1 | stopped at rollout 206 (ckpts 50-200) for v6 |
-| `RecurrentCube_v6_meta3_noise0-1_curric500_local_1204_0756` (v6) | local 5090 | v5 + equal-length attempts + noise curriculum over 500 rollouts | running |
+| `RecurrentCube_v6_meta3_noise0-1_curric500_local_1204_0756` (v6) | local 5090 | v5 + equal-length attempts + noise curriculum over 500 rollouts | stopped at rollout 134 (ckpts 50, 100): memory not training (Adam eps) |
+| `RecurrentCube_v7_meta3_noise0-1_curric500_local_1204_1136` (v7) | local 5090 | v6 + `memory_adam_eps` 1e-8 | running |
 | `RecurrentCube_v7_meta3_noise0-1_curric500_h200_566975` (v7, seed 1) | Tillicum H200, job 566975 | v6 + `memory_adam_eps` 1e-8 | submitted (replaced the still-pending v6 seed-1 job 566517) |
 
 ## Eval: v3 @ rollout 150 vs flat ckpt 150 (Tillicum MIG job 565153)
