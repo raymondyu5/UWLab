@@ -39,8 +39,11 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
         The critic gate opened to 0.25.
       - So the local v3 run (`RecurrentCube_meta3_noise0-1_local_1203_2129`) is effectively a flat policy fine-tuned
         on cube noise, and it is kept as the no-memory control.
-    - **v4 (current):** `h_proj` starts at 0 and the gate is 1 (the zero-init trick from ControlNet). `h_proj` gets
-      gradient from the first step, and the LSTM as soon as `h_proj` is nonzero (checked).
+    - **v4:** `h_proj` starts at 0 and the gate is 1 (the zero-init trick from ControlNet). `h_proj` gets
+      gradient from the first step, and the LSTM as soon as `h_proj` is nonzero (checked). But the gate stayed
+      trainable, and under Adam a scalar moves about lr per step whenever its gradient sign is consistent: by rollout 50
+      the actor gate was 0.001 (h_proj_actor std 0.003, actor LSTM still at init). Critic gate 0.91, critic memory in use.
+    - **v5 (current):** v4 with both gates frozen at 1 (`requires_grad=False`, still saved so older checkpoints load).
 - **recurrent_buffer.py / recurrent_ppo.py**
   - Critic warm-up (`ppo.critic_warmup: 10`): the first 10 updates train only the critic. The flat reference
     resumed from ckpt 150 never early-stops, while without warm-up the recurrent run reached KL above 9 within an epoch.

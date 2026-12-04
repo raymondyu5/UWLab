@@ -4,7 +4,7 @@ the critic).
 
 Actor:  f_a = CombinedExtractor(actor_*)                    (same features as the flat AsymmetricActorCriticPolicy)
         h_a = LSTM_a(LayerNorm([f_a, meta_ep_onehot, meta_inner_reset]))
-        z   = pi_mlp[0](f_a) + g_a * h_proj_a(h_a)              (h_proj_a zero-initialized, gate g_a = 1)
+        z   = pi_mlp[0](f_a) + g_a * h_proj_a(h_a)              (h_proj_a zero-initialized, gate g_a fixed at 1)
         action mean = action_net(pi_mlp[1:](z)), state-independent log_std
 Critic: same with f_c = CombinedExtractor(critic_*), LSTM_c input also gets meta_alpha (privileged), gate g_c.
 
@@ -17,8 +17,11 @@ Init history (see docs/claude/implementations/recurrent-rfs.md):
   v2/v3 h_proj random + scalar gate at 0: chicken-and-egg. With the gate at 0 the LSTM and h_proj get no gradient,
      and the gate's gradient only sees random LSTM features; the actor gate stayed ~0 for 150 updates (critic gate
      opened to 0.25, since even random critic features carry alpha). The actor never used memory.
-  v4 (now) ControlNet-style: h_proj zero-initialized, gate 1. h_proj gets gradient from the first step (delta * h),
-     and the LSTM gets gradient as soon as h_proj is nonzero.
+  v4 ControlNet-style: h_proj zero-initialized, gate 1. h_proj gets gradient from the first step (delta * h),
+     and the LSTM gets gradient as soon as h_proj is nonzero. But the gate was still trainable: under Adam a scalar
+     moves ~lr per step whenever its gradient sign is consistent, and the actor gate went 1 -> 0.001 by rollout 50
+     (h_proj_actor std 0.003, actor LSTM still at init), closing the memory path again. Critic gate stayed 0.91.
+  v5 (now) same as v4 with the gates frozen at 1: the only route to switch memory off is shrinking h_proj elementwise.
 
 States are a tuple (h_pi, c_pi, h_vf, c_vf), each (1, B, H).
 """
@@ -88,8 +91,10 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
         pi0 = self.mlp_extractor.policy_net[0].out_features
         vf0 = self.mlp_extractor.value_net[0].out_features
         self.h_proj_actor, self.h_proj_critic = nn.Linear(H, pi0), nn.Linear(H, vf0)
-        self.h_gate_actor = nn.Parameter(th.ones(1))
-        self.h_gate_critic = nn.Parameter(th.ones(1))
+        # Gates are fixed at 1 (requires_grad False) since v5; kept as parameters so v2-v4 checkpoints still load
+        # (with their learned gate values).
+        self.h_gate_actor = nn.Parameter(th.ones(1), requires_grad=False)
+        self.h_gate_critic = nn.Parameter(th.ones(1), requires_grad=False)
         self._zero_h_proj()
 
     def _zero_h_proj(self) -> None:
