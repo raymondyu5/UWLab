@@ -3,19 +3,24 @@ Episode metrics for eval_rfs_robustness.py, computed from per-step traces (no Is
 
 Traces (arrays of shape (T, N), one column per episode, step t = before the t-th policy step):
   succ, grasped, contact, alive (bool); zrel (cube z above its rest height, m); d_palm (palm_lower -> cube, m);
+  d_hand (T, N, 5): palm, fingertip, thumb_fingertip, fingertip_2, fingertip_3 -> cube (m);
   interrupted (bool, the env reset or the cube was teleported at this step; the rest of the column is ignored).
 
 First-try definitions (all require success_ever):
   first_try        headline: first_try_reach and first_try_lift (one reach, no drop before the first success)
-  first_try_reach  exactly one reach before the first success. A reach starts when d_palm < reach_near and ends
-                   when d_palm > reach_far while the cube is not lifted (hand backed off without the cube).
+  first_try_reach  exactly one reach before the first success. A reach starts when the mean fingertip -> cube
+                   distance < reach_near and ends when it is > reach_far while the cube is not lifted (the hand
+                   backed off without the cube).
   first_try_lift   the cube was never dropped (lifted -> below lift_z) before the first success.
   first_try_touch  exactly one contact episode before the first success (gap >= contact_gap steps ends one).
 """
 
 import numpy as np
 
-DEFAULTS = dict(reach_near=0.10, reach_far=0.16, lift_z=0.03, contact_gap=3)
+# Reach signal: mean fingertip -> cube distance (d_hand[..., 1:]). Calibrated on cube RFS ckpt 150 (256 eps):
+# start ~0.37 m, holding the cube ~0.06 m, first contact median 0.065 m (90th pct 0.087), failed reaches dip to
+# ~0.08-0.13 m and back off to > 0.25 m. (palm_lower's origin is 0.11-0.15 m from a held cube, so it is not used.)
+DEFAULTS = dict(reach_near=0.12, reach_far=0.20, lift_z=0.03, contact_gap=3)
 
 
 def episode_metrics(tr: dict, reach_near=None, reach_far=None, lift_z=None, contact_gap=None) -> dict:
@@ -26,6 +31,7 @@ def episode_metrics(tr: dict, reach_near=None, reach_far=None, lift_z=None, cont
     T, N = tr["succ"].shape
     valid = tr["alive"] & ~np.cumsum(tr["interrupted"], 0).astype(bool)  # steps that count
     lifted = tr["zrel"] > p["lift_z"]
+    d_reach = tr["d_hand"][:, :, 1:].mean(-1) if "d_hand" in tr else tr["d_palm"]
 
     out = {k: np.zeros(N, bool) for k in ("success", "success_ever", "grasped", "first_try", "first_try_reach", "first_try_lift",
                                           "first_try_touch", "interrupted")}
@@ -48,7 +54,7 @@ def episode_metrics(tr: dict, reach_near=None, reach_far=None, lift_z=None, cont
         # reaches (hysteresis on palm distance; backing off only counts when the cube is not lifted)
         near, n_reach, reach_at = False, 0, 0
         for t in range(n_valid):
-            d = tr["d_palm"][t, i]
+            d = d_reach[t, i]
             if not near and d < p["reach_near"]:
                 near, n_reach = True, n_reach + 1
             elif near and d > p["reach_far"] and not lifted[t, i]:
