@@ -87,7 +87,8 @@ parser.add_argument("--distributed", action="store_true", default=False,
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
 
-if args_cli.video:
+# UWLAB_RENDER_BACKEND=warp renders videos with Warp (uwlab.render.warp_viewport): no RTX app, so it runs on H200s.
+if args_cli.video and os.environ.get("UWLAB_RENDER_BACKEND", "").lower() != "warp":
     args_cli.enable_cameras = True
 
 sys.argv = [sys.argv[0]] + hydra_args

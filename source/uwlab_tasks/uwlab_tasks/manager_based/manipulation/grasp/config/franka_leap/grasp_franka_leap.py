@@ -26,6 +26,7 @@ from ...mdp import (
     RenderedSegPC,
 )
 from ...mdp.metrics import EnvMetrics
+from uwlab.render.warp_viewport import maybe_install_warp_viewport
 from isaaclab.sensors import CameraCfg
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -325,6 +326,9 @@ class FrankaLeapGraspEnv(ManagerBasedRLEnv):
             # Always attach for a stable interface; eval scripts can decide
             # whether metrics_spec is required for the task.
             self.metrics = EnvMetrics({}, env=self)
+
+        # UWLAB_RENDER_BACKEND=warp: env.render() ray-traces with Warp (no RTX/Vulkan; H200 nodes).
+        maybe_install_warp_viewport(self)
 
     def _apply_run_mode(self, cfg: FrankaLeapGraspEnvCfg, run_mode: str) -> None:
         """Apply run_mode to env config. rl_mode disables scene cameras. distill_mode uses depth-rendered seg_pc."""

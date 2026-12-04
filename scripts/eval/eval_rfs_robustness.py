@@ -283,7 +283,14 @@ def main():
         env_cfg.scene.train_camera = None
         if hasattr(env_cfg.events, "reset_camera"):
             env_cfg.events.reset_camera = None
-        env_cfg.scene.fixed_camera.data_types = ["rgb"]
+        # TiledCamera, RGB only (the stock per-env Camera fails to init locally); pose still set by reset_fixed_camera
+        import isaaclab.sim as sim_utils
+        from isaaclab.sensors import TiledCameraCfg
+        env_cfg.scene.fixed_camera = TiledCameraCfg(
+            prim_path="{ENV_REGEX_NS}/FixedCamera", update_period=0.0, height=360, width=360, data_types=["rgb"],
+            spawn=sim_utils.PinholeCameraCfg(focal_length=24.0, horizontal_aperture=20.955, clipping_range=(0.05, 20.0)))
+        env_cfg.sim.render.rendering_mode = "balanced"  # default mode lacks the LdrColor buffer locally
+        env_cfg.sim.render.antialiasing_mode = "FXAA"
     env_cfg.seed = args_cli.seed
     env_cfg.events.randomize_object_material = None  # sampled by Perturber instead
     env_cfg.events.randomize_object_mass = None

@@ -86,7 +86,8 @@ if args_cli.eval_cfg and os.path.isfile(args_cli.eval_cfg):
         if key == "record_video":
             _record_video = str(val).lower() == "true"
             break
-if _record_video:
+# UWLAB_RENDER_BACKEND=warp renders videos with Warp (uwlab.render.warp_viewport): no RTX app, so it runs on H200s.
+if _record_video and os.environ.get("UWLAB_RENDER_BACKEND", "").lower() != "warp":
     args_cli.enable_cameras = True
 
 app_launcher = AppLauncher(args_cli)
