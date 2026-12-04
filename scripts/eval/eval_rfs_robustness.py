@@ -90,6 +90,7 @@ CONTACT_N = 4.0        # N, same threshold as the cube contact obs
 TRAIN_MASS = (1.0, 2.0)
 TRAIN_FRIC = (0.3, 0.6)
 PUSH_PERIOD, PUSH_LEN = 10, 2  # control steps
+HAND_BODIES = ["palm_lower", "fingertip", "thumb_fingertip", "fingertip_2", "fingertip_3"]
 CONTACT_SENSORS = ["palm_lower_contact", "fingertip_contact", "thumb_fingertip_contact",
                    "fingertip_2_contact", "fingertip_3_contact"]
 
@@ -219,7 +220,7 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
     obs_np = _sb3_process_obs(obs_dict)
     scene = isaac_env.scene
     obj = scene["grasp_object"]
-    palm = scene["robot"].find_bodies("palm_lower")[0][0]
+    hand_ids = [scene["robot"].find_bodies(n)[0][0] for n in HAND_BODIES]
     origins = scene.env_origins
     z0 = (obj.data.root_pos_w[:, 2] - origins[:, 2]).clone()
     max_ep = int(isaac_env.max_episode_length)
@@ -228,7 +229,7 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
     done = torch.zeros(rfs_env.num_envs, dtype=torch.bool, device=dev)
     prev_pos = obj.data.root_pos_w.clone()
     prev_len = isaac_env.episode_length_buf.clone()
-    keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "interrupted")
+    keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "d_hand", "cube_xy", "jump", "interrupted")
     tr = {k: [] for k in keys}
     for t in range(steps):
         m = isaac_env.metrics.get_metrics_tensors()
@@ -246,7 +247,11 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
         tr["contact"].append(contact_any(isaac_env))
         tr["alive"].append(~done)
         tr["zrel"].append(zrel)
-        tr["d_palm"].append((scene["robot"].data.body_pos_w[:, palm] - pos).norm(dim=1))
+        d_bodies = (scene["robot"].data.body_pos_w[:, hand_ids] - pos[:, None]).norm(dim=-1)  # (N, 5)
+        tr["d_palm"].append(d_bodies[:, 0])
+        tr["d_hand"].append(d_bodies)  # palm, fingertip, thumb, fingertip_2, fingertip_3
+        tr["cube_xy"].append(pos[:, :2] - origins[:, :2])
+        tr["jump"].append((pos[:, :2] - prev_pos[:, :2]).norm(dim=1))
         tr["interrupted"].append((reset_seen | teleport) & ~done)
         prev_pos, prev_len = pos.clone(), ep_len.clone()
 
