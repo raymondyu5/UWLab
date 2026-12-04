@@ -10,4 +10,4 @@ Setup in docs/claude/info/delta.md (`CLUSTER=delta`, scripts in `scripts/cluster
 - Training, job 24992016 (`delta/train_rfs_cube.sbatch`, flat RFS, 4096 envs, 1 A40, 2 h limit as a bring-up test).
   Runs on gpub066: step-0 eval 2.4% success (untrained PPO head), then rollout 1: 200 steps x 4096 envs in 163.5 s
   (5010 env-steps/s) + 16.4 s PPO update, so ~3 min per rollout and ~38 rollouts in 2 h. Run dir
-  `logs/rfs/RFSCube_flat_s1_delta_24992016/` on Delta. 150 rollouts would take ~7.5 h on an A40 (~3.8 GPU-hr).
+  `logs/rfs/RFSCube_flat_s1_delta_24992016/` on Delta. Cancelled by request after 29.7 min (bring-up only). 150 rollouts would take ~7.5 h on an A40 (~3.8 GPU-hr).
