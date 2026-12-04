@@ -77,8 +77,10 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
 - Also logged per attempt (and per bin): grasp rate and policy steps to the first grasp (`is_grasped`).
 
 ## v8 design (2026-12-04, user spec)
-- Meta-episode = 3 episodes, cube pose pinned; noise level resampled at every episode (`--per_episode_noise`,
-  U[0, 1], cube points only, no curriculum).
+- Meta-episode = 3 episodes, cube pose pinned.
+- Noise: one level per meta-episode, α ~ U[0, 1], cube points only, with `--noise_curriculum 500`: early attempts
+  are cleaner at the start of training, to warm-start the memory conditioning. The ramp decays to a fixed level.
+  `--per_episode_noise` (resample at every attempt) exists but is not used.
 - `--base_clean_pc`: the CFM base policy sees the clean cloud; the PPO actor (steering noise + residual) gets the
   embedding of the noisy cloud. The idea is to separate motor control (base) from mode selection (steering), like
   picking a class in Fashion-MNIST.
