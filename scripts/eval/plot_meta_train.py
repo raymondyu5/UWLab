@@ -46,6 +46,9 @@ def main():
     ap.add_argument("--label", default="recurrent")
     ap.add_argument("--ref", nargs="*", default=[], help="run_dir:label, drawn in grey")
     ap.add_argument("--smooth", type=int, default=9)
+    ap.add_argument("--flat_eval", default=None,
+                    help="traces__<flat>__metacube_att1.npz: draw the flat policy's eval success per noise bin as dashed "
+                         "horizontal lines (eval levels are discrete: 0,.02 | .05,.075 | .1 | .2,.3 | .5,.75,1)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -57,6 +60,16 @@ def main():
     ax = axes[0]
     for j, b in enumerate(BINS):
         ax.plot(x, smooth(get(f"meta/success_a{b}"), a.smooth), color=BLUES[j], lw=2, label=f"noise a in {b}")
+    if a.flat_eval:
+        tr = np.load(a.flat_eval)
+        al = tr["pc_alpha"][0]
+        ever = (tr["succ"] & tr["alive"]).any(0)
+        edges = [0.0, 0.05, 0.1, 0.2, 0.5, 1.0 + 1e-6]
+        for j in range(len(BINS)):
+            m = (al >= edges[j]) & (al < edges[j + 1])
+            if m.any():
+                ax.axhline(ever[m].mean(), color=BLUES[j], ls="--", lw=1.2, alpha=0.8)
+        ax.plot([], [], color="grey", ls="--", label="flat RFS ckpt 150 (eval, no noise training)")
     ax.set_title(f"{a.label}: training success by noise level")
     ax.set_ylim(0, 1)
 
