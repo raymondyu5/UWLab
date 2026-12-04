@@ -56,6 +56,9 @@ parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
 parser.add_argument("--pc_noise_levels", type=str, default="0,0.005,0.01,0.02,0.03,0.05,0.075,0.1,0.2,0.5,1.0",
                     help="alphas for the 'pcnoise' condition; env i gets levels[i %% L] (balanced, one level per episode)")
+parser.add_argument("--base_clean_pc", action="store_true", default=False,
+                    help="meta-episodes: the CFM base policy sees the clean cloud, only the PPO actor the noisy one "
+                         "(must match how the recurrent policy was trained)")
 parser.add_argument("--meta_episodes", type=int, default=3,
                     help="'metacube' condition: attempts per meta-episode (same cube start pose, one noise level)")
 parser.add_argument("--meta_levels", type=str, default="0,0.02,0.05,0.075,0.1,0.2,0.3,0.5,0.75,1",
@@ -357,7 +360,8 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, res
         if pc_out is not None:
             K = args_cli.record_pc
             # rfs_env.last_obs holds the noisy cloud the CFM/PointNet see at this step; last_pc_clean is the matching clean one
-            for k, v in (("pc_noisy", rfs_env.last_obs["policy"]["seg_pc"][:K]), ("pc_clean", pert.noise.last_clean[:K]),
+            noisy = pert.noise.last_noisy if pert.noise.last_noisy is not None else rfs_env.last_obs["policy"]["seg_pc"]
+            for k, v in (("pc_noisy", noisy[:K]), ("pc_clean", pert.noise.last_clean[:K]),
                          ("cube_pose", torch.cat([pos[:K] - origins[:K], obj.data.root_quat_w[:K]], 1)),
                          ("hand_pos", scene["robot"].data.body_pos_w[:K][:, hand_ids] - origins[:K, None]),
                          ("succ", m["is_success"][:K].float()),
@@ -428,7 +432,7 @@ def main():
     meta = None
     if use_meta:
         meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True)
-        rfs_env.attach_meta(meta)
+        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
     sb3_env = Sb3VecEnvWrapper(rfs_env)
     pert = Perturber(isaac_env, rfs_env, meta)
     em = isaac_env.event_manager

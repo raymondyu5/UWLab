@@ -3,7 +3,9 @@ Recurrent asymmetric actor-critic for RFS (LSTM memory in the actor, which outpu
 the critic).
 
 Actor:  f_a = CombinedExtractor(actor_*)                    (same features as the flat AsymmetricActorCriticPolicy)
-        h_a = LSTM_a(LayerNorm([f_a, meta_ep_onehot, meta_inner_reset]))
+        h_a = LSTM_a(LayerNorm([f_a, meta_ep_onehot, meta_inner_reset]))        memory_inputs="features"
+        h_a = LSTM_a(LayerNorm([meta_proprio, meta_prev_action, symlog(meta_prev_reward), meta_ep_onehot,
+                                meta_inner_reset]))                             memory_inputs="proprio" (no point cloud)
         z   = pi_mlp[0](f_a) + g_a * h_proj_a(h_a)              (h_proj_a zero-initialized, gate g_a fixed at 1)
         action mean = action_net(pi_mlp[1:](z)), state-independent log_std
 Critic: same with f_c = CombinedExtractor(critic_*), LSTM_c input also gets meta_alpha (privileged), gate g_c.
@@ -41,6 +43,8 @@ from stable_baselines3.common.utils import obs_as_tensor
 from asymmetric_policy import ACTOR_PREFIX, CRITIC_PREFIX, AsymmetricActorCriticPolicy, AsymmetricMlpExtractor
 
 META_ACTOR_KEYS = ("meta_ep_onehot", "meta_inner_reset")
+# memory_inputs="proprio": the actor LSTM sees only these (no point cloud); the reward is symlog-squashed.
+META_PROPRIO_KEYS = ("meta_proprio", "meta_prev_action", "meta_prev_reward", "meta_ep_onehot", "meta_inner_reset")
 META_CRITIC_KEYS = ("meta_ep_onehot", "meta_inner_reset", "meta_alpha")
 
 
@@ -63,12 +67,15 @@ def lstm_masked(lstm: nn.LSTM, x: th.Tensor, state: tuple, starts: th.Tensor):
 
 class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
     def __init__(self, observation_space: gym.spaces.Dict, action_space, lr_schedule, lstm_hidden: int = 256,
-                 memory_adam_eps: float | None = None, **kwargs):
+                 memory_adam_eps: float | None = None, memory_inputs: str = "features", **kwargs):
         self.lstm_hidden = int(lstm_hidden)
         self.memory_adam_eps = memory_adam_eps
-        missing = [k for k in META_CRITIC_KEYS if k not in observation_space.spaces]
+        assert memory_inputs in ("features", "proprio"), memory_inputs
+        self.memory_inputs = memory_inputs
+        self._meta_actor_keys = META_ACTOR_KEYS if memory_inputs == "features" else META_PROPRIO_KEYS
+        missing = [k for k in set(META_CRITIC_KEYS) | set(self._meta_actor_keys) if k not in observation_space.spaces]
         assert not missing, f"recurrent policy needs meta obs keys {missing} (RFSWrapper.attach_meta)"
-        self._meta_actor_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_ACTOR_KEYS)
+        self._meta_actor_dim = sum(int(np.prod(observation_space[k].shape)) for k in self._meta_actor_keys)
         self._meta_critic_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_CRITIC_KEYS)
         super().__init__(observation_space, action_space, lr_schedule, **kwargs)
         if memory_adam_eps is not None:
@@ -87,12 +94,14 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
         data = super()._get_constructor_parameters()
         data["lstm_hidden"] = self.lstm_hidden
         data["memory_adam_eps"] = self.memory_adam_eps
+        data["memory_inputs"] = self.memory_inputs
         return data
 
     def _build_mlp_extractor(self) -> None:
         # Called from ActorCriticPolicy._build before the optimizer is created, so the LSTMs are optimized too.
         H = self.lstm_hidden
-        in_a, in_c = self._pi_feat_dim + self._meta_actor_dim, self._vf_feat_dim + self._meta_critic_dim
+        in_a = self._meta_actor_dim + (self._pi_feat_dim if self.memory_inputs == "features" else 0)
+        in_c = self._vf_feat_dim + self._meta_critic_dim
         self.lstm_norm_actor, self.lstm_norm_critic = nn.LayerNorm(in_a), nn.LayerNorm(in_c)
         self.lstm_actor = nn.LSTM(in_a, H)
         self.lstm_critic = nn.LSTM(in_c, H)
@@ -127,14 +136,19 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
     def _features(self, obs: dict):
         f_a = self.pi_features_extractor({k: obs[k].float() for k in self._actor_space.spaces})
         f_c = self.vf_features_extractor({k: obs[k].float() for k in self._critic_space.spaces})
-        m_a = th.cat([obs[k].float().flatten(1) for k in META_ACTOR_KEYS], -1)
+        m_a = th.cat([self._meta_in(obs, k) for k in self._meta_actor_keys], -1)
         m_c = th.cat([obs[k].float().flatten(1) for k in META_CRITIC_KEYS], -1)
         return f_a, f_c, m_a, m_c
+
+    @staticmethod
+    def _meta_in(obs: dict, k: str) -> th.Tensor:
+        x = obs[k].float().flatten(1)
+        return th.sign(x) * th.log1p(x.abs()) if k == "meta_prev_reward" else x
 
     def _latents_seq(self, obs: dict, states: tuple, starts: th.Tensor, T: int, B: int):
         """obs tensors flattened to (T*B, ...); starts (T, B). Returns latent_pi, latent_vf (T*B, ...) and new states."""
         f_a, f_c, m_a, m_c = self._features(obs)
-        x_a = self.lstm_norm_actor(th.cat([f_a, m_a], -1)).view(T, B, -1)
+        x_a = self.lstm_norm_actor(th.cat([f_a, m_a], -1) if self.memory_inputs == "features" else m_a).view(T, B, -1)
         x_c = self.lstm_norm_critic(th.cat([f_c, m_c], -1)).view(T, B, -1)
         h_a, st_a = lstm_masked(self.lstm_actor, x_a, (states[0], states[1]), starts)
         h_c, st_c = lstm_masked(self.lstm_critic, x_c, (states[2], states[3]), starts)

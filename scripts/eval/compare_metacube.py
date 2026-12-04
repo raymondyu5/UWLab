@@ -38,9 +38,9 @@ def ever(tr, T=None):
     return s.any(0)
 
 
-def first_grasp(tr):
-    """Per env: 1-based step of the first grasp, or 0 if never grasped."""
-    g = tr["grasped"] & tr["alive"]
+def first_grasp(tr, key="grasped"):
+    """Per env: 1-based step of the first grasp (or success with key="succ"), or 0 if never."""
+    g = tr[key] & tr["alive"]
     return np.where(g.any(0), g.argmax(0) + 1, 0)
 
 
@@ -81,7 +81,11 @@ def main():
             lines.append(f"| {label} | att{att} grasp rate | " + " | ".join(f"{v:.2f}" for v in gr) + f" | {gr.mean():.3f} |")
             lines.append(f"| {label} | att{att} steps to 1st grasp | " + " | ".join(f"{v:.1f}" for v in y) +
                          f" | {np.nanmean(y):.1f} |")
-            axes[2].plot(alphas, y, color=color, lw=1.2 + 0.5 * att, alpha=0.4 + 0.2 * att, marker="o", ms=3)
+            fs = first_grasp(tr, "succ")
+            ys = np.array([fs[(al == x) & (fs > 0)].mean() if ((al == x) & (fs > 0)).any() else np.nan for x in alphas])
+            lines.append(f"| {label} | att{att} steps to 1st success | " + " | ".join(f"{v:.1f}" for v in ys) +
+                         f" | {np.nanmean(ys):.1f} |")
+            axes[2].plot(alphas, ys, color=color, lw=1.2 + 0.5 * att, alpha=0.4 + 0.2 * att, marker="o", ms=3)
         # paired gain: attempt 3 vs attempt 1 on the same envs (same pose and noise level), truncated
         if 1 in atts and 3 in atts:
             al = atts[1]["pc_alpha"][0]
@@ -91,7 +95,7 @@ def main():
             lines.append(f"| {label} | att3-att1 trunc (paired) | " +
                          " | ".join(f"{v:+.2f}±{s:.2f}" for v, s in zip(g, se)) + f" | {g.mean():+.3f} |")
     titles = ["success at any step (full attempt)", f"success at any step (first {a.trunc} steps)",
-              "policy steps to first grasp (episodes that grasped)"]
+              "policy steps to first success (successful episodes)"]
     for i, (ax, t) in enumerate(zip(axes, titles)):
         ax.set_xscale("symlog", linthresh=0.02)
         ax.set_xticks(alphas)

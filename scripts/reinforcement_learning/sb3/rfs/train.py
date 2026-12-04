@@ -85,6 +85,11 @@ parser.add_argument("--cube_noise", type=str, default=None,
                     help="'lo:hi': per-meta-episode point-cloud noise level a ~ U[lo, hi] on the object's points only, "
                          "x' = (1-a) x + a N(0, I). Needs --meta_episodes.")
 parser.add_argument("--total_timesteps", type=int, default=600_000_000)
+parser.add_argument("--per_episode_noise", action="store_true", default=False,
+                    help="Resample the cube noise level at every episode (attempt), not once per meta-episode.")
+parser.add_argument("--base_clean_pc", action="store_true", default=False,
+                    help="The CFM base policy sees the clean point cloud; only the PPO actor (steering + residual) "
+                         "sees the cube-noised one.")
 parser.add_argument("--noise_curriculum", type=int, default=0,
                     help="Per-attempt noise ramp within a meta-episode (attempt k of n gets a * (1 - c (n-1-k)/(n-1))), "
                          "c decaying linearly from 1 to 0 over this many rollouts. 0 = off (fixed level).")
@@ -302,13 +307,15 @@ def main():
     if args_cli.meta_episodes > 0:
         lo, hi = (float(x) for x in (args_cli.cube_noise or "0:0").split(":"))
         meta = MetaEpisodeManager(env.unwrapped, n_episodes=args_cli.meta_episodes, alpha_range=(lo, hi),
-                                  cube_only=True)
-        rfs_env.attach_meta(meta)  # also turns on warmup after auto-resets: every attempt has the same length
+                                  cube_only=True, per_episode_alpha=args_cli.per_episode_noise)
+        # also turns on warmup after auto-resets: every attempt has the same length
+        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
         if args_cli.noise_curriculum > 0:
             meta.set_curriculum(1.0)  # MetaTrainLogCallback decays it
         print(f"[INFO] Meta-episodes: {args_cli.meta_episodes} episodes, object pose pinned, "
               f"object point-cloud noise a ~ U[{lo}, {hi}], warmup after every reset, "
-              f"noise curriculum over {args_cli.noise_curriculum} rollouts")
+              f"noise curriculum over {args_cli.noise_curriculum} rollouts, per-episode noise "
+              f"{args_cli.per_episode_noise}, base policy sees {'clean' if args_cli.base_clean_pc else 'noisy'} cloud")
     if args_cli.recurrent:
         assert args_cli.asymmetric_ac and meta is not None and use_gpu_buffer, \
             "--recurrent needs --asymmetric_ac, --meta_episodes and gpu_buffer"
@@ -381,6 +388,7 @@ def main():
 
         lstm_hidden = int(ppo_cfg.get("lstm_hidden", 256))
         agent_kwargs["policy_kwargs"]["lstm_hidden"] = lstm_hidden
+        agent_kwargs["policy_kwargs"]["memory_inputs"] = ppo_cfg.get("memory_inputs", "features")
         if ppo_cfg.get("memory_adam_eps") is not None:
             agent_kwargs["policy_kwargs"]["memory_adam_eps"] = float(ppo_cfg["memory_adam_eps"])
         dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_kwargs)

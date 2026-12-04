@@ -3,7 +3,8 @@ Meta-episodes (RL^2-style) and point-cloud observation noise for the grasp tasks
 
 A meta-episode is ``n_episodes`` consecutive env episodes that share
   - the object's start pose (sampled by the env's own reset event at the first episode, re-applied at the next ones), and
-  - one point-cloud noise level ``base_alpha`` (sampled per meta-episode, or set from outside).
+  - one point-cloud noise level ``base_alpha`` (sampled per meta-episode, or set from outside); with
+    ``per_episode_alpha`` it is resampled at every attempt instead.
 
 Noise curriculum (``set_curriculum(c)``, c in [0, 1]): attempt k (0-based) of n gets
     alpha = base_alpha * (1 - c * (n - 1 - k) / (n - 1)),
@@ -39,6 +40,9 @@ class PcNoise:
         if self.sampler is not None and hasattr(self.sampler, "track_object_mask"):
             self.sampler.track_object_mask = True  # label tracking only; output points and RNG use unchanged
         self.cube_only = cube_only
+        # return_clean: the obs term returns the clean cloud (what the CFM base policy sees) and the noisy one is only
+        # kept in last_noisy (RFSWrapper embeds it for the actor). Set by RFSWrapper.attach_meta(base_clean_pc=True).
+        self.return_clean = False
         self.alpha = torch.zeros(isaac_env.num_envs, device=isaac_env.device)
         self.last_clean = self.last_noisy = self.last_objmask = None
 
@@ -59,7 +63,7 @@ class PcNoise:
                 else:
                     out = noisy
             self.last_noisy = out
-            return out
+            return pc if self.return_clean else out
 
         cfg.func = noisy_pc
 
@@ -83,6 +87,7 @@ class MetaEpisodeManager:
         alpha_range: tuple[float, float] = (0.0, 1.0),
         cube_only: bool = True,
         pin_pose: bool = True,
+        per_episode_alpha: bool = False,
         object_name: str = "grasp_object",
         reset_term: str = "reset_object",
     ):
@@ -90,6 +95,7 @@ class MetaEpisodeManager:
         self.n_episodes = int(n_episodes)
         self.alpha_range = (float(alpha_range[0]), float(alpha_range[1]))
         self.pin_pose = pin_pose
+        self.per_episode_alpha = per_episode_alpha  # resample alpha at every attempt instead of once per meta-episode
         self.object_name = object_name
         n, dev = isaac_env.num_envs, isaac_env.device
         self.inner_idx = torch.full((n,), -1, dtype=torch.long, device=dev)
@@ -157,10 +163,11 @@ class MetaEpisodeManager:
             self.meta_start[ids] = new
             self.inner_reset[ids] = True
             new_ids, cont_ids = ids[new], ids[~new]
-            if new_ids.numel() > 0:
-                if "pose" in captured:
-                    self.pose[new_ids] = captured["pose"][new]
-                self.base_alpha[new_ids] = self.sample_alpha(new_ids)
+            if new_ids.numel() > 0 and "pose" in captured:
+                self.pose[new_ids] = captured["pose"][new]
+            samp_ids = ids if self.per_episode_alpha else new_ids
+            if samp_ids.numel() > 0:
+                self.base_alpha[samp_ids] = self.sample_alpha(samp_ids)
             self.alpha[ids] = self.base_alpha[ids] * self.attempt_scale(idx)
             if self.pin_pose and cont_ids.numel() > 0:
                 write(self.pose[cont_ids], env_ids=cont_ids)  # velocities were already zeroed by the original event

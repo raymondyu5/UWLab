@@ -34,6 +34,8 @@ parser.add_argument("--num_envs", type=int, default=16)
 parser.add_argument("--meta_episodes", type=int, default=3)
 parser.add_argument("--steps", type=int, default=0, help="default: 1.2 meta-episodes")
 parser.add_argument("--curriculum", type=float, default=0.5)
+parser.add_argument("--per_episode", action="store_true", default=False)
+parser.add_argument("--base_clean_pc", action="store_true", default=False)
 AppLauncher.add_app_launcher_args(parser)
 args_cli, _ = parser.parse_known_args()
 app = AppLauncher(args_cli).app
@@ -60,8 +62,9 @@ def main():
                               gamma=ppo_cfg["gamma"], noise_dims=parse_dims(rfs_cfg["noise_dims"]),
                               residual_dims=parse_dims(rfs_cfg["residual_dims"]), asymmetric_ac=True)
     isaac = env.unwrapped
-    meta = MetaEpisodeManager(isaac, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 1.0))
-    rfs.attach_meta(meta)
+    meta = MetaEpisodeManager(isaac, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 1.0),
+                              per_episode_alpha=args_cli.per_episode)
+    rfs.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
     meta.set_curriculum(args_cli.curriculum)
     obj = isaac.scene["grasp_object"]
     origins = isaac.scene.env_origins
@@ -76,6 +79,7 @@ def main():
     starts = [dict(t=0, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
                    alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev))]
     noise_checks = []
+    ok_base = [True]
     for t in range(steps):
         act = torch.cat([torch.zeros(N, rfs.n_residual_flat, device=dev),
                          torch.randn(N, rfs.n_noise * rfs.policy_horizon, device=dev)], 1)
@@ -96,6 +100,13 @@ def main():
             resid = (nz - (1 - a) * c)  # = a * eps on cube points
             ratios = [(resid[i][:, m[i]].std() / meta.alpha[i]).item() for i in range(N) if meta.alpha[i] > 0.05]
             noise_checks.append((t, non_cube_max, min(ratios), max(ratios), int(m.sum(1).float().mean())))
+            seg = rfs.last_obs["policy"]["seg_pc"]
+            base_dev = (seg - (c if args_cli.base_clean_pc else nz)).abs().max().item()
+            meta_keys = {k: tuple(obs["policy"][k].shape) for k in ("meta_proprio", "meta_prev_action", "meta_prev_reward")}
+            print(f"  [t={t}] base-policy cloud = {'clean' if args_cli.base_clean_pc else 'noisy'} cloud: max dev {base_dev:.1e}; "
+                  f"meta memory keys {meta_keys}; prev_reward[:3]={obs['policy']['meta_prev_reward'][:3, 0].tolist()}", flush=True)
+            if base_dev > 0:
+                ok_base[0] = False
 
     print(f"[check] episode length {ep_len} env steps; {len(starts)} episode starts at steps {[s['t'] for s in starts]}")
     ok = True
@@ -120,8 +131,10 @@ def main():
             new_meta = bool((s["idx"] == 0).all())
             if bool(s["done"].all()) != new_meta or bool(s["done"].any()) != new_meta:
                 print("   FAIL: done should fire exactly at meta-episode starts"); ok = False
-            if not new_meta and (dxy > 0.01 or dalpha > 0):
+            if not new_meta and (dxy > 0.01 or (dalpha > 0 and not args_cli.per_episode)):
                 print("   FAIL: pose/alpha not pinned within the meta-episode"); ok = False
+            if args_cli.per_episode and torch.equal(s["base"], starts[k - 1]["base"]):
+                print("   FAIL: per-episode noise not resampled"); ok = False
             if new_meta:
                 prev = starts[k - 1]
                 moved = (s["xy"] - prev["xy"]).norm(dim=1).min().item()
@@ -136,6 +149,8 @@ def main():
               f"[{rlo:.3f}, {rhi:.3f}]; ~{ncube} cube points")
         if ncm > 0 or rlo < 0.8 or rhi > 1.2:
             ok = False
+    if not ok_base[0]:
+        print("   FAIL: the CFM input cloud is not the expected (clean/noisy) one"); ok = False
     print("[check] PASS" if ok else "[check] FAIL", flush=True)
     env.close()
 

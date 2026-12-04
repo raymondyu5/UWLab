@@ -155,6 +155,10 @@ class RFSWrapper:
         # episode has the same number of policy steps as the first one after an explicit reset().
         self.warmup_on_auto_reset = False
         self._warned_partial_reset = False
+        # Clean-base mode (attach_meta(base_clean_pc=True)): the seg_pc obs (CFM input) stays clean and the actor's
+        # pcd embedding is computed from the noisy cloud (meta.noise.last_noisy).
+        self.base_clean_pc = False
+        self._last_step_reward: torch.Tensor | None = None  # reward of the last step (meta_prev_reward obs)
 
         self.policy, metadata = _load_cfm_checkpoint(diffusion_path, self.device)
         self.policy.model = torch.compile(self.policy.model)
@@ -282,17 +286,25 @@ class RFSWrapper:
             **kwargs,
         )
 
-    def attach_meta(self, meta) -> None:
+    def attach_meta(self, meta, base_clean_pc: bool = False) -> None:
         """Enable meta-episodes: ``done`` fires only when a reset starts a new meta-episode, and the PPO obs get
         ``meta_*`` keys (ignored by the actor_/critic_ feature extractors; consumed by the recurrent policy):
           meta_ep_onehot (n_episodes): attempt index; meta_inner_reset (1): first obs after a reset;
-          meta_alpha (1): point-cloud noise level (privileged: critic only in the recurrent policy).
+          meta_alpha (1): point-cloud noise level (privileged: critic only in the recurrent policy);
+          meta_proprio (D): current joint positions (latest agent_pos frame); meta_prev_action (A): last executed
+          action (0 right after a reset); meta_prev_reward (1): reward of the last step (0 after reset()).
+        base_clean_pc: the CFM base policy sees the clean cloud, the actor's pcd embedding the noisy one.
         Call before building the SB3 vec env (it reads the obs space at construction)."""
         self.meta = meta
         self.warmup_on_auto_reset = True
+        self.base_clean_pc = bool(base_clean_pc)
+        meta.noise.return_clean = self.base_clean_pc
         space = self.env.unwrapped.single_observation_space["policy"]
         box = lambda d: gym.spaces.Box(low=-np.inf, high=np.inf, shape=(d,), dtype=np.float32)
-        space.spaces.update({"meta_ep_onehot": box(meta.n_episodes), "meta_inner_reset": box(1), "meta_alpha": box(1)})
+        d_pos = self._agent_pos_flat_dim // self._ppo_n_obs_steps
+        space.spaces.update({"meta_ep_onehot": box(meta.n_episodes), "meta_inner_reset": box(1), "meta_alpha": box(1),
+                             "meta_proprio": box(d_pos), "meta_prev_action": box(self.cfm_action_dim),
+                             "meta_prev_reward": box(1)})
 
     def _add_meta_obs(self, out: dict) -> dict:
         if self.meta is None:
@@ -301,6 +313,12 @@ class RFSWrapper:
         out["policy"]["meta_ep_onehot"] = m.ep_onehot()
         out["policy"]["meta_inner_reset"] = m.inner_reset.float().unsqueeze(-1)
         out["policy"]["meta_alpha"] = m.alpha.unsqueeze(-1).clone()
+        n, dev = self.num_envs, self.device
+        out["policy"]["meta_proprio"] = self._ppo_history_buf[-1].clone()
+        out["policy"]["meta_prev_action"] = (self._ppo_past_action_buf[-1].clone() if self._ppo_past_action_buf
+                                             else torch.zeros(n, self.cfm_action_dim, device=dev))
+        r = self._last_step_reward if self._last_step_reward is not None else torch.zeros(n, device=dev)
+        out["policy"]["meta_prev_reward"] = r.float().unsqueeze(-1).clone()
         m.inner_reset.zero_()  # the flag marks only the first PPO obs after a reset
         return out
 
@@ -486,10 +504,13 @@ class RFSWrapper:
         return {"policy": stripped}
 
     def _compute_pcd_embedding(self) -> torch.Tensor:
-        """Encode the current frame's PCD from self.last_obs without touching formatter state."""
+        """Encode the current frame's PCD from self.last_obs without touching formatter state.
+        In clean-base mode the actor embeds the noisy cloud (meta.noise.last_noisy) instead."""
         policy_obs = self.last_obs["policy"]
         for key in self.policy.obs_encoder.pcd_keys:
             pcd = policy_obs[key].float()  # (B, 3, N)
+            if self.base_clean_pc and key == "seg_pc" and self.meta.noise.last_noisy is not None:
+                pcd = self.meta.noise.last_noisy.float()
             N = pcd.shape[-1]
             if N > self.formatter.downsample_points:
                 perm = torch.randperm(N, device=self.device)[:self.formatter.downsample_points]
@@ -846,7 +867,7 @@ class RFSWrapper:
             if profiling:
                 e_pcd_emb_start = self._evt()
             self.last_pcd_embedding = cfm_result["pcd_feat"].detach()
-            if warmed:  # the env moved on through the warmup: embed the post-warmup cloud, as reset() does
+            if warmed or self.base_clean_pc:  # post-warmup cloud / actor sees the noisy cloud (CFM saw the clean one)
                 self.last_pcd_embedding = self._compute_pcd_embedding()
             if profiling:
                 e_pcd_emb_end = self._evt()
@@ -869,6 +890,7 @@ class RFSWrapper:
         # Ensure termination flags align with any mid-chunk resets.
         # With meta-episodes only a reset that starts a new meta-episode is terminal (inner resets bootstrap through).
         self.last_inner_reset = any_reset
+        self._last_step_reward = rewards
         terminated = any_reset & self.meta.meta_start if self.meta is not None else any_reset
         truncated = torch.zeros_like(any_reset)
 
@@ -937,6 +959,7 @@ class RFSWrapper:
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
         self.last_obs = obs
+        self._last_step_reward = None
         self._ep_rewards.zero_()
         self._metrics_seen = None
         self.formatter.reset()
