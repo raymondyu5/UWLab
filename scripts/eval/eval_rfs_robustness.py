@@ -56,6 +56,10 @@ parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
 parser.add_argument("--pc_noise_levels", type=str, default="0,0.005,0.01,0.02,0.03,0.05,0.075,0.1,0.2,0.5,1.0",
                     help="alphas for the 'pcnoise' condition; env i gets levels[i %% L] (balanced, one level per episode)")
+parser.add_argument("--meta_episodes", type=int, default=3,
+                    help="'metacube' condition: attempts per meta-episode (same cube start pose, one noise level)")
+parser.add_argument("--meta_levels", type=str, default="0,0.02,0.05,0.075,0.1,0.2,0.3,0.5,0.75,1",
+                    help="alphas for the 'metacube' condition (cube points only); env i gets levels[i %% L]")
 parser.add_argument("--record_pc", type=int, default=0,
                     help="pcnoise: save clean+noisy point clouds, cube and hand for envs 0..K-1 in trial 0 (for viser)")
 add_speed_args(parser)
@@ -89,6 +93,7 @@ from uwlab_tasks.manager_based.manipulation.grasp.config.franka_leap.grasp_frank
 from asymmetric_policy import AsymmetricActorCriticPolicy, resolve_asymmetric_ac  # noqa: E402
 from eval_callback import _sb3_process_obs  # noqa: E402
 from wrapper import RFSWrapper, parse_dims  # noqa: E402
+from meta_episode import MetaEpisodeManager, PcNoise  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from robustness_metrics import episode_metrics, summarize  # noqa: E402
@@ -107,7 +112,7 @@ def parse_condition(name: str):
     if name == "nominal":
         return "nominal", None
     kind, _, val = name.partition("_")
-    if name in ("pcnoise", "cubenoise"):
+    if name in ("pcnoise", "cubenoise", "metacube"):
         return name, None
     if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise", "cubenoise"):
         raise ValueError(f"unknown condition {name!r}")
@@ -117,7 +122,7 @@ def parse_condition(name: str):
 class Perturber:
     """Applies one condition's dynamics to the live sim and restores defaults between conditions."""
 
-    def __init__(self, isaac_env, rfs_env):
+    def __init__(self, isaac_env, rfs_env, meta=None):
         self.env = isaac_env
         self.rfs_env = rfs_env
         self.obj = isaac_env.scene["grasp_object"]
@@ -135,10 +140,11 @@ class Perturber:
         self.weight = (self.mass0[:, 0] * 9.81).to(isaac_env.device)  # N, default mass
         self.kind, self.val = "nominal", None
         self._orig_env_step = rfs_env.env.step
-        self.pc_alpha = torch.zeros(self.n, device=isaac_env.device)
         self.pc_levels = [float(x) for x in args_cli.pc_noise_levels.split(",")]
-        self.last_pc_clean = self.last_pc_noisy = None
-        self._wrap_pc_obs()
+        self.meta_levels = [float(x) for x in args_cli.meta_levels.split(",")]
+        # point-cloud noise on the seg_pc obs term; with meta-episodes the manager owns it (and sets alpha at resets)
+        self.meta = meta
+        self.noise = meta.noise if meta is not None else PcNoise(isaac_env, cube_only=False)
         self._delay_buf = None
         self.rng = np.random.default_rng(args_cli.seed)
 
@@ -158,49 +164,25 @@ class Perturber:
             self.rfs_env.env.step = self._delayed_step
         self._clear_push()
 
-    def _wrap_pc_obs(self):
-        """Wrap the seg_pc observation term: x' = (1 - a) x + a * eps, eps ~ N(0, I) fresh per call, a per env."""
-        om = self.env.observation_manager
-        names = om._group_obs_term_names["policy"]
-        if "seg_pc" not in names:
-            raise RuntimeError("policy obs has no seg_pc term")
-        cfg = om._group_obs_term_cfgs["policy"][names.index("seg_pc")]
-        orig = cfg.func
-        self.pc_sampler = getattr(orig, "__self__", None)  # CachedSamplePC instance
-        if self.pc_sampler is not None and hasattr(self.pc_sampler, "track_object_mask"):
-            self.pc_sampler.track_object_mask = True  # label tracking only; output points unchanged
-        self.last_pc_objmask = None
-
-        def noisy_pc(env, **kw):
-            pc = orig(env, **kw)  # (N, 3, P)
-            self.last_pc_clean = pc
-            a = self.pc_alpha.view(-1, 1, 1).to(pc.dtype)
-            objmask = getattr(self.pc_sampler, "last_object_mask", None)
-            self.last_pc_objmask = objmask
-            if not bool((self.pc_alpha > 0).any()):
-                out = pc
-            elif self.kind == "cubenoise":
-                if objmask is None:
-                    raise RuntimeError("cubenoise needs CachedSamplePC.track_object_mask")
-                noisy = (1 - a) * pc + a * torch.randn_like(pc)
-                out = torch.where(objmask[:, None, :], noisy, pc)  # (N, 3, P): only cube points change
-            else:
-                out = (1 - a) * pc + a * torch.randn_like(pc)
-            self.last_pc_noisy = out
-            return out
-
-        cfg.func = noisy_pc
+    @property
+    def pc_alpha(self):
+        return self.noise.alpha
 
     def before_reset(self):
         """Set the per-env point-cloud noise level before reset so warmup/history observations are noisy too."""
         a = torch.zeros(self.n, device=self.env.device)
-        if self.kind in ("pcnoise", "cubenoise"):
+        if self.kind in ("pcnoise", "cubenoise", "metacube"):
             if self.val is None:
-                lv = torch.tensor(self.pc_levels, device=self.env.device)
+                levels = self.meta_levels if self.kind == "metacube" else self.pc_levels
+                lv = torch.tensor(levels, device=self.env.device)
                 a = lv[torch.arange(self.n, device=self.env.device) % len(lv)]
             else:
                 a[:] = self.val
-        self.pc_alpha = a
+        self.noise.cube_only = self.kind in ("cubenoise", "metacube")
+        self.noise.alpha.copy_(a)
+        if self.meta is not None:  # every trial starts a new meta-episode; the manager sets alpha at the reset
+            self.meta.alpha_fn = lambda ids, a=a: a[ids]
+            self.meta.force_new_meta()
 
     def _delayed_step(self, action):
         k = int(self.val)
@@ -249,11 +231,53 @@ class Perturber:
         self.obj.permanent_wrench_composer.reset()
 
 
+class FlatModel:
+    """Flat SB3 PPO model; drops obs keys it was not trained with (meta_* keys when meta-episodes are on)."""
+
+    def __init__(self, model):
+        self.m = model
+        self.keys = set(model.observation_space.spaces)
+
+    def begin_meta(self):
+        pass
+
+    def predict(self, obs, deterministic=False):
+        return self.m.predict({k: v for k, v in obs.items() if k in self.keys}, deterministic=deterministic)
+
+
+class RecurrentModel:
+    """RecurrentRFSPPO model: carries the LSTM state; begin_meta() starts a new meta-episode (state reset)."""
+
+    def __init__(self, model):
+        self.policy = model.policy
+        self.state, self.start = None, True
+
+    def begin_meta(self):
+        self.state, self.start = None, True
+
+    def predict(self, obs, deterministic=False):
+        n = next(iter(obs.values())).shape[0]
+        es = np.full(n, 1.0 if self.start else 0.0, dtype=np.float32)
+        act, self.state = self.policy.predict(obs, self.state, es, deterministic=deterministic)
+        self.start = False
+        return act, {}
+
+
+def is_recurrent_zip(path: str) -> bool:
+    import io
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return any(k.startswith("lstm_actor") for k in torch.load(io.BytesIO(z.read("policy.pth")), map_location="cpu"))
+
+
 class BasePolicy:
     """No RFS: zero residual, N(0, I) noise, i.e. sampling the base CFM."""
 
     def __init__(self, rfs_env):
         self.r = rfs_env
+
+    def begin_meta(self):
+        pass
 
     def predict(self, obs, deterministic=False):
         b = self.r.num_envs
@@ -269,15 +293,18 @@ def contact_any(isaac_env):
     return (torch.stack(forces, 1) > CONTACT_N).any(1)
 
 
-def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None):
-    """One synchronized episode in all envs; returns per-step traces (T, N) for robustness_metrics.
-    pc_out: dict to fill with per-step point clouds / poses of envs 0..K-1 (K = args_cli.record_pc)."""
+def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, reset=True, obs_np=None):
+    """One synchronized episode in all envs; returns (per-step traces (T, N) for robustness_metrics, last obs).
+    pc_out: dict to fill with per-step point clouds / poses of envs 0..K-1 (K = args_cli.record_pc).
+    reset=False continues after an auto-reset (next attempt of a meta-episode) from obs_np."""
     dev = rfs_env.device
-    pert.before_reset()
-    obs_dict, _ = rfs_env.reset()
-    # mass/friction set after reset events and warmup; takes effect from the first policy step
-    pert.on_trial_start()
-    obs_np = _sb3_process_obs(obs_dict)
+    if reset:
+        pert.before_reset()
+        model.begin_meta()
+        obs_dict, _ = rfs_env.reset()
+        # mass/friction set after reset events and warmup; takes effect from the first policy step
+        pert.on_trial_start()
+        obs_np = _sb3_process_obs(obs_dict)
     scene = isaac_env.scene
     obj = scene["grasp_object"]
     hand_ids = [scene["robot"].find_bodies(n)[0][0] for n in HAND_BODIES]
@@ -314,11 +341,11 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None):
         if pc_out is not None:
             K = args_cli.record_pc
             # rfs_env.last_obs holds the noisy cloud the CFM/PointNet see at this step; last_pc_clean is the matching clean one
-            for k, v in (("pc_noisy", rfs_env.last_obs["policy"]["seg_pc"][:K]), ("pc_clean", pert.last_pc_clean[:K]),
+            for k, v in (("pc_noisy", rfs_env.last_obs["policy"]["seg_pc"][:K]), ("pc_clean", pert.noise.last_clean[:K]),
                          ("cube_pose", torch.cat([pos[:K] - origins[:K], obj.data.root_quat_w[:K]], 1)),
                          ("hand_pos", scene["robot"].data.body_pos_w[:K][:, hand_ids] - origins[:K, None]),
                          ("succ", m["is_success"][:K].float()),
-                         ("pc_objmask", pert.last_pc_objmask[:K] if pert.last_pc_objmask is not None
+                         ("pc_objmask", pert.noise.last_objmask[:K] if pert.noise.last_objmask is not None
                           else torch.zeros(K, 1, device=dev))):
                 pc_out.setdefault(k, []).append(v.detach().float().cpu().numpy().astype(bool if k == "pc_objmask" else np.float16 if k.startswith("pc") else np.float32))
 
@@ -339,7 +366,7 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None):
     pert._clear_push()
     out = {k: torch.stack(v).cpu().numpy() for k, v in tr.items()}
     out["pc_alpha"] = pert.pc_alpha.cpu().numpy()[None]  # (1, N)
-    return out
+    return out, obs_np
 
 
 def main():
@@ -373,14 +400,21 @@ def main():
 
     policies = [p.strip() for p in args_cli.policies.split(",") if p.strip()]
     ckpts = [p for p in policies if p != "base"]
-    asym = resolve_asymmetric_ac(False, rfs_cfg, ckpts[0]) if ckpts else False
+    recurrent = {p: is_recurrent_zip(p) for p in ckpts}
+    conds = [c.strip() for c in args_cli.conditions.split(",") if c.strip()]
+    use_meta = any(recurrent.values()) or any(c.startswith("metacube") for c in conds)
+    asym = (True if any(recurrent.values()) else resolve_asymmetric_ac(False, rfs_cfg, ckpts[0])) if ckpts else False
     rfs_env = RFSWrapper.from_cfg(
         env, diffusion_path=eval_cfg["diffusion_path"], rfs_cfg=rfs_cfg, gamma=ppo_cfg["gamma"],
         noise_dims=parse_dims(rfs_cfg["noise_dims"]), residual_dims=parse_dims(rfs_cfg.get("residual_dims") or ""),
         asymmetric_ac=asym)
-    sb3_env = Sb3VecEnvWrapper(rfs_env)
     isaac_env = rfs_env.env.unwrapped
-    pert = Perturber(isaac_env, rfs_env)
+    meta = None
+    if use_meta:
+        meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True)
+        rfs_env.attach_meta(meta)
+    sb3_env = Sb3VecEnvWrapper(rfs_env)
+    pert = Perturber(isaac_env, rfs_env, meta)
     em = isaac_env.event_manager
     interval_terms = em.active_terms.get("interval", []) if isinstance(em.active_terms, dict) else []
     print(f"[robust] interval (mid-episode) events: {interval_terms or 'none'}; "
@@ -389,24 +423,35 @@ def main():
 
     os.makedirs(args_cli.output_dir, exist_ok=True)
     res_path = os.path.join(args_cli.output_dir, "results.jsonl")
-    conds = [c.strip() for c in args_cli.conditions.split(",") if c.strip()]
     for pol in policies:
         if pol == "base":
             model, tag = BasePolicy(rfs_env), "base"
+        elif recurrent[pol]:
+            from recurrent_ppo import RecurrentRFSPPO
+            model = RecurrentModel(RecurrentRFSPPO.load(pol, env=sb3_env, print_system_info=False))
+            tag = os.path.basename(os.path.dirname(pol)) + "__" + os.path.splitext(os.path.basename(pol))[0]
         else:
             co = {"policy_class": AsymmetricActorCriticPolicy} if asym else None
-            model = PPO.load(pol, env=sb3_env, custom_objects=co, print_system_info=False)
+            # with meta-episodes the env obs has extra meta_* keys, so skip SB3's space check and filter keys instead
+            model = FlatModel(PPO.load(pol, env=None if meta is not None else sb3_env, custom_objects=co,
+                                       print_system_info=False, device=rfs_env.device))
             tag = os.path.splitext(os.path.basename(pol))[0]
         for cond in conds:
             t0 = time.time()
             pert.set_condition(cond)
-            traces = []
+            n_att = args_cli.meta_episodes if pert.kind == "metacube" else 1
+            traces_att = [[] for _ in range(n_att)]
             for trial in range(args_cli.num_trials):
                 frames = [] if (args_cli.video and trial == 0) else None
-                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind in ("pcnoise", "cubenoise")) else None
-                traces.append(run_trial(rfs_env, isaac_env, model, pert, frames, pc_rec))
+                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind in ("pcnoise", "cubenoise", "metacube")) else None
+                obs_np, att_start = None, []
+                for att in range(n_att):
+                    att_start.append(len(pc_rec["succ"]) if pc_rec else 0)
+                    tr_a, obs_np = run_trial(rfs_env, isaac_env, model, pert, frames, pc_rec, reset=att == 0, obs_np=obs_np)
+                    traces_att[att].append(tr_a)
                 if pc_rec:
                     rec = {k: np.stack(v) for k, v in pc_rec.items()}
+                    rec["attempt_start"] = np.array(att_start)
                     rec["alpha"] = pert.pc_alpha[: args_cli.record_pc].cpu().numpy()
                     rec["target"] = np.array([0.55, 0.0, 0.35], np.float32)
                     np.savez_compressed(os.path.join(args_cli.output_dir, f"pcrec__{tag}__{cond}.npz"), **rec)
@@ -416,14 +461,16 @@ def main():
                     os.makedirs(vdir, exist_ok=True)
                     fps = 1.0 / (isaac_env.cfg.sim.dt * isaac_env.cfg.decimation)
                     imageio.mimsave(os.path.join(vdir, f"{tag}__{cond}.mp4"), frames, fps=fps)
-            T = min(x["succ"].shape[0] for x in traces)
-            tr = {k: np.concatenate([x[k][:T] for x in traces], axis=1) for k in traces[0]}  # pc_alpha: (1, N_total)
-            np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cond}.npz"), **tr)
-            s = summarize(episode_metrics(tr))
-            s.update(policy=tag, policy_path=pol, condition=cond, seconds=round(time.time() - t0, 1))
-            with open(res_path, "a") as f:
+            for att, traces in enumerate(traces_att):
+              cname = f"{cond}_att{att + 1}" if n_att > 1 else cond
+              T = min(x["succ"].shape[0] for x in traces)
+              tr = {k: np.concatenate([x[k][:T] for x in traces], axis=1) for k in traces[0]}  # pc_alpha: (1, N_total)
+              np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cname}.npz"), **tr)
+              s = summarize(episode_metrics(tr))
+              s.update(policy=tag, policy_path=pol, condition=cname, seconds=round(time.time() - t0, 1))
+              with open(res_path, "a") as f:
                 f.write(json.dumps(s) + "\n")
-            print(f"[robust] {tag:16s} {cond:14s} succ {s['success']:.3f} ever {s['success_ever']:.3f} "
+              print(f"[robust] {tag:16s} {cname:14s} succ {s['success']:.3f} ever {s['success_ever']:.3f} "
                   f"first_try {s['first_try']:.3f} ft_reach {s['first_try_reach']:.3f} ft_lift {s['first_try_lift']:.3f} reaches {s['n_reach']:.2f} "
                   f"interrupted {s['n_interrupted']} "
                   f"({s['seconds']}s)", flush=True)
