@@ -28,7 +28,8 @@ GREEN = (14, 122, 81)
 CUBE_COLOR = (137, 43, 93)
 # display crop (env frame) so very noisy clouds don't spill into neighbouring tiles
 CROP_LO, CROP_HI = np.array([-0.35, -0.6, -0.15]), np.array([1.05, 0.6, 0.95])
-PRETTY = {"pcnoise": "whole cloud noised", "cubenoise": "cube points only noised"}
+PRETTY = {"pcnoise": "whole cloud noised", "cubenoise": "cube points only noised",
+          "metacube": "meta-episode (3 attempts), cube points noised"}
 
 
 def load_rec(path):
@@ -36,7 +37,11 @@ def load_rec(path):
     noisy = r["pc_noisy"].astype(np.float32).transpose(0, 1, 3, 2)  # (T, K, P, 3)
     succ = r["succ"] > 0.5  # (T, K)
     objmask = r["pc_objmask"] if "pc_objmask" in r.files and r["pc_objmask"].shape[-1] == noisy.shape[2] else None
+    T = succ.shape[0]
+    starts = r["attempt_start"] if "attempt_start" in r.files else np.array([0])
+    attempt = np.searchsorted(starts, np.arange(T), side="right")  # 1-based attempt index per step
     return dict(
+        attempt=attempt, n_att=len(starts),
         noisy=noisy, clean=r["pc_clean"].astype(np.float32).transpose(0, 1, 3, 2),
         cube=r["cube_pose"], hand=r["hand_pos"], succ=succ, alpha=r["alpha"], objmask=objmask, target=r["target"],
         first_succ=[int(np.argmax(succ[:, k])) if succ[:, k].any() else None for k in range(succ.shape[1])],
@@ -130,7 +135,8 @@ def main():
             server.scene.add_line_segments(f"{root}/trail", seg, CUBE_COLOR, thickness=0.004, visible=t > 0)
             fs = R["first_succ"][k]
             state = "SUCCESS" if R["succ"][t, k] else ("reached" if fs is not None and t >= fs else "...")
-            h["label"].text = f"a = {float(R['alpha'][k]):g}   {state}" + (
+            att = f"  attempt {R['attempt'][t]}/{R['n_att']}" if R["n_att"] > 1 else ""
+            h["label"].text = f"a = {float(R['alpha'][k]):g}{att}   {state}" + (
                 f"  (first at step {fs})" if fs is not None else "  (never)")
 
     center = np.array([-a.spacing * ((Kmax - 1) // a.cols) / 2, a.spacing * (a.cols - 1) / 2, 0.3])
