@@ -8,7 +8,7 @@ Shows the K recorded rollouts (one per noise level a) side by side on one synchr
 
 Runs in its own venv (no Isaac): ~/.venvs/viser/bin/python scripts/eval/viz_pc_noise_viser.py \
     --rec logs/eval/cube_pcnoise/run/pcrec__model_000150__pcnoise.npz --port 8080
-then open http://localhost:8080.
+then open http://localhost:8080. Add --share for a public link (relayed through viser's share server).
 """
 
 import argparse
@@ -34,6 +34,9 @@ def main():
     ap.add_argument("--spacing", type=float, default=1.6)
     ap.add_argument("--start_step", type=int, default=0)
     ap.add_argument("--paused", action="store_true")
+    ap.add_argument("--share", action="store_true",
+                    help="also request a public share URL (tunnel via viser's share server; anyone with the link can view "
+                         "while this process runs)")
     a = ap.parse_args()
 
     r = np.load(a.rec)
@@ -118,7 +121,10 @@ def main():
     for ctl in (t_slider, show_noisy, show_clean, crop, psize, focus):
         ctl.on_update(lambda _: draw(int(t_slider.value)))
     draw(int(t_slider.value))
-    print(f"viser running: http://localhost:{a.port}  ({K} rollouts, {T} steps)")
+    print(f"viser running: http://localhost:{a.port}  ({K} rollouts, {T} steps)", flush=True)
+    if a.share:
+        url = server.request_share_url()
+        print(f"public share URL: {url}" if url else "share URL request failed", flush=True)
     while True:
         if playing.value:
             t_slider.value = (int(t_slider.value) + 1) % T  # triggers draw via on_update
