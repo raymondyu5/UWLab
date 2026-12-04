@@ -381,6 +381,7 @@ def main():
             **agent_kwargs,
             rollout_buffer_class=GpuRecurrentRolloutBuffer,
             rollout_buffer_kwargs={"seq_len": int(ppo_cfg.get("seq_len", 50)), "lstm_hidden": lstm_hidden},
+            critic_warmup=int(ppo_cfg.get("critic_warmup", 0)),
         )
         if args_cli.checkpoint is not None:
             agent = RecurrentRFSPPO.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)

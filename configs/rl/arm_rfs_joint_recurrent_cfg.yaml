@@ -22,6 +22,7 @@ ppo:
   activation_fn: elu
   lstm_hidden: 256   # LSTM hidden size (actor and critic, separate LSTMs)
   seq_len: 50        # truncated-BPTT segment length; n_steps must be a multiple
+  critic_warmup: 10  # first N updates train only the critic (warm start changes its targets; see recurrent_ppo.py)
 
 rfs:
   noise_dims: "0:23"

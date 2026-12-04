@@ -6,7 +6,11 @@ Same clipped PPO objective and GPU-resident rollout as RegularizedPPO, but:
     (``dones`` from RFSWrapper with a MetaEpisodeManager attached are meta-episode ends);
   - the buffer stores segment-start LSTM states and the update runs truncated BPTT over ``seq_len`` segments;
   - real-data KL regularization is not supported.
-Logged extra: train/ratio_dev_first_mb = mean |ratio - 1| on the first minibatch of the first epoch (should be ~0:
+Critic warm-up: for the first ``critic_warmup`` updates only the critic (its LSTM, gate, MLP) is trained and the actor is
+frozen. Warm-starting from a flat checkpoint changes the critic's targets (gamma 0.99 -> 0.995 and bootstrapping across
+inner episodes roughly doubles the returns); with a stale critic the advantages are biased and coherent, and the first
+4096-env runs drifted to approx_kl > 9 within ~1 epoch (the flat reference resumed from ckpt 150 never early-stops).
+Logged extra: train/critic_warmup (1 during warm-up), train/ratio_dev_first_mb = mean |ratio - 1| on the first minibatch of the first epoch (should be ~0:
 checks that stored states + masks reproduce the rollout log-probs).
 """
 
@@ -22,6 +26,10 @@ from regularized_ppo import RegularizedPPO
 
 
 class RecurrentRFSPPO(RegularizedPPO):
+
+    def __init__(self, *args, critic_warmup: int = 0, **kwargs):
+        self.critic_warmup = int(critic_warmup)
+        super().__init__(*args, **kwargs)
 
     def _setup_model(self) -> None:
         super()._setup_model()
@@ -104,6 +112,7 @@ class RecurrentRFSPPO(RegularizedPPO):
         entropy_losses, pg_losses, value_losses, clip_fractions = [], [], [], []
         approx_kl_divs = []
         ratio_dev_first = None
+        warmup = self._n_updates < self.critic_warmup * self.n_epochs  # _n_updates counts epochs
         continue_training = True
         loss = th.zeros(())
         for epoch in range(self.n_epochs):
@@ -128,6 +137,8 @@ class RecurrentRFSPPO(RegularizedPPO):
                 entropy_loss = -th.mean(entropy) if entropy is not None else -th.mean(-log_prob)
                 entropy_losses.append(entropy_loss.item())
                 loss = policy_loss + self.ent_coef * entropy_loss + self.vf_coef * value_loss
+                if warmup:  # critic only: actor params get no gradient (Adam skips them), no KL early stop
+                    loss = value_loss
 
                 with th.no_grad():
                     log_ratio = log_prob - data.old_log_prob
@@ -136,7 +147,7 @@ class RecurrentRFSPPO(RegularizedPPO):
                 if not np.isfinite(approx_kl_div):
                     print(f"[WARNING] NaN/Inf KL at epoch {epoch}, stopping update")
                     continue_training = False
-                if self.target_kl is not None and approx_kl_div > 1.5 * self.target_kl:
+                if not warmup and self.target_kl is not None and approx_kl_div > 1.5 * self.target_kl:
                     continue_training = False
                 if not continue_training:
                     print(f"Early stopping at step {epoch} due to reaching max kl: {approx_kl_div:.2f}")
@@ -164,8 +175,9 @@ class RecurrentRFSPPO(RegularizedPPO):
         self.logger.record("train/explained_variance", explained_var)
         self.logger.record("train/std", th.exp(self.policy.log_std).mean().item())
         self.logger.record("train/ratio_dev_first_mb", ratio_dev_first)
+        self.logger.record("train/critic_warmup", int(warmup))
         self.logger.record("train/n_updates", self._n_updates, exclude="tensorboard")
         self.logger.record("train/clip_range", clip_range)
         print(f"[train] update {time.perf_counter() - _t0:.2f}s  ({self._n_updates} updates total)  "
               f"value_loss={np.mean(value_losses):.4g}  approx_kl={np.mean(approx_kl_divs):.4g}  "
-              f"ratio_dev_first_mb={ratio_dev_first:.2e}")
+              f"ratio_dev_first_mb={ratio_dev_first:.2e}" + ("  [critic warm-up]" if warmup else ""))
