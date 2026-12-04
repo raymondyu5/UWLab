@@ -229,19 +229,16 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
     done = torch.zeros(rfs_env.num_envs, dtype=torch.bool, device=dev)
     prev_pos = obj.data.root_pos_w.clone()
     prev_len = isaac_env.episode_length_buf.clone()
-    keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "d_hand", "cube_xy", "jump", "interrupted")
+    keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "d_hand", "cube_xy", "jump", "env_reset")
     tr = {k: [] for k in keys}
     for t in range(steps):
         m = isaac_env.metrics.get_metrics_tensors()
         pos = obj.data.root_pos_w
         zrel = pos[:, 2] - origins[:, 2] - z0
-        # guard against mid-episode resets: env episode counter went backwards, or the cube jumped > 10 cm
-        # horizontally in one control step while resting on the table (not checked under pushes)
+        # mid-episode reset guard: env episode counter went backwards (cube teleports are detected offline
+        # from zrel/jump/d_hand in robustness_metrics.detect_interruptions)
         ep_len = isaac_env.episode_length_buf
         reset_seen = ep_len < prev_len
-        jump = (pos[:, :2] - prev_pos[:, :2]).norm(dim=1) > 0.10
-        on_table = (zrel < 0.02) & ((prev_pos[:, 2] - origins[:, 2] - z0) < 0.02)
-        teleport = jump & on_table if pert.kind != "push" else torch.zeros_like(jump)
         tr["succ"].append(m["is_success"].bool())
         tr["grasped"].append(m["is_grasped"].bool())
         tr["contact"].append(contact_any(isaac_env))
@@ -252,7 +249,7 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
         tr["d_hand"].append(d_bodies)  # palm, fingertip, thumb, fingertip_2, fingertip_3
         tr["cube_xy"].append(pos[:, :2] - origins[:, :2])
         tr["jump"].append((pos[:, :2] - prev_pos[:, :2]).norm(dim=1))
-        tr["interrupted"].append((reset_seen | teleport) & ~done)
+        tr["env_reset"].append(reset_seen & ~done)
         prev_pos, prev_len = pos.clone(), ep_len.clone()
 
         pert.before_step(t)

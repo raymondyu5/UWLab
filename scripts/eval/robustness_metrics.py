@@ -4,7 +4,11 @@ Episode metrics for eval_rfs_robustness.py, computed from per-step traces (no Is
 Traces (arrays of shape (T, N), one column per episode, step t = before the t-th policy step):
   succ, grasped, contact, alive (bool); zrel (cube z above its rest height, m); d_palm (palm_lower -> cube, m);
   d_hand (T, N, 5): palm, fingertip, thumb_fingertip, fingertip_2, fingertip_3 -> cube (m);
-  interrupted (bool, the env reset or the cube was teleported at this step; the rest of the column is ignored).
+  jump (cube xy displacement since the previous step, m); env_reset (bool, the env's episode counter went backwards).
+  Episodes are "interrupted" (excluded) from the first env_reset or cube teleport on. A teleport is a cube that was
+  at rest on the table for 3 steps (z < 2 cm, per-step xy motion < 1 cm) with the fingertips > 15 cm away and then
+  moves > 5 cm in one step; a dropped cube bouncing ~10 cm on landing is not at rest, so it does not count.
+  (Older traces only have the online `interrupted` flag, whose jump rule had those false positives; it is ignored.)
 
 First-try definitions (all require success_ever):
   first_try        headline: first_try_reach and first_try_lift (one reach, no drop before the first success)
@@ -23,13 +27,28 @@ import numpy as np
 DEFAULTS = dict(reach_near=0.12, reach_far=0.20, lift_z=0.03, contact_gap=3)
 
 
+def detect_interruptions(tr: dict, rest_steps=3) -> np.ndarray:
+    T, N = tr["succ"].shape
+    out = tr["env_reset"].copy() if "env_reset" in tr else np.zeros((T, N), bool)
+    if "jump" not in tr or "d_hand" not in tr:
+        return out
+    j, z = tr["jump"], tr["zrel"]
+    tip = tr["d_hand"][:, :, 1:].mean(-1)
+    at_rest = (z < 0.02) & (j < 0.01)
+    for t in range(rest_steps, T):
+        settled = at_rest[t - rest_steps:t].all(0)
+        out[t] |= settled & (j[t] > 0.05) & (tip[t - 1] > 0.15)
+    return out
+
+
 def episode_metrics(tr: dict, reach_near=None, reach_far=None, lift_z=None, contact_gap=None) -> dict:
     p = dict(DEFAULTS)
     for k, v in dict(reach_near=reach_near, reach_far=reach_far, lift_z=lift_z, contact_gap=contact_gap).items():
         if v is not None:
             p[k] = v
     T, N = tr["succ"].shape
-    valid = tr["alive"] & ~np.cumsum(tr["interrupted"], 0).astype(bool)  # steps that count
+    interrupted = detect_interruptions(tr)
+    valid = tr["alive"] & ~np.cumsum(interrupted, 0).astype(bool)  # steps that count
     lifted = tr["zrel"] > p["lift_z"]
     d_reach = tr["d_hand"][:, :, 1:].mean(-1) if "d_hand" in tr else tr["d_palm"]
 
@@ -41,7 +60,7 @@ def episode_metrics(tr: dict, reach_near=None, reach_far=None, lift_z=None, cont
     for i in range(N):
         v = valid[:, i]
         n_valid = int(v.sum())
-        out["interrupted"][i] = bool(tr["interrupted"][:, i].any())
+        out["interrupted"][i] = bool(interrupted[:, i].any())
         if n_valid == 0:
             continue
         s = tr["succ"][:n_valid, i]
