@@ -1,0 +1,131 @@
+"""
+Sanity check for meta-episodes (scripts/reinforcement_learning/sb3/rfs/meta_episode.py) on the real env.
+
+Runs the base CFM (zero residual, N(0, I) noise) through RFSWrapper + MetaEpisodeManager for a bit more than one
+meta-episode and checks:
+  - the cube start pose of attempts 2..N equals attempt 1's, and changes at the next meta-episode;
+  - alpha is constant within a meta-episode and resampled at the next one;
+  - done (terminated) fires only at meta-episode ends;
+  - the noise changes only cube points, with residual std = alpha.
+
+  ./uwlab.sh -p scripts/eval/check_meta_episodes.py --num_envs 16 --headless
+"""
+
+import argparse
+import os
+import sys
+
+from uwlab.utils.paths import setup_third_party_paths
+
+setup_third_party_paths()
+
+from isaaclab.app import AppLauncher  # noqa: E402
+
+_UWLAB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+_RFS_DIR = os.path.join(_UWLAB_DIR, "scripts", "reinforcement_learning", "sb3", "rfs")
+sys.path.insert(0, _RFS_DIR)
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--eval_cfg", default="configs/eval/cube_grasp_rfs_joint_abs.yaml")
+parser.add_argument("--rfs_cfg", default="configs/rl/arm_rfs_joint_recurrent_cfg.yaml")
+parser.add_argument("--num_envs", type=int, default=16)
+parser.add_argument("--meta_episodes", type=int, default=3)
+parser.add_argument("--steps", type=int, default=0, help="default: 1.2 meta-episodes")
+AppLauncher.add_app_launcher_args(parser)
+args_cli, _ = parser.parse_known_args()
+app = AppLauncher(args_cli).app
+
+import gymnasium as gym  # noqa: E402
+import torch  # noqa: E402
+import yaml  # noqa: E402
+import uwlab_tasks  # noqa: E402,F401
+from uwlab_tasks.manager_based.manipulation.grasp.config.franka_leap.grasp_franka_leap import (  # noqa: E402
+    RL_MODE, parse_franka_leap_env_cfg)
+
+from meta_episode import MetaEpisodeManager  # noqa: E402
+from wrapper import RFSWrapper, parse_dims  # noqa: E402
+
+
+def main():
+    eval_cfg = yaml.safe_load(open(os.path.join(_UWLAB_DIR, args_cli.eval_cfg)))
+    cfg = yaml.safe_load(open(os.path.join(_UWLAB_DIR, args_cli.rfs_cfg)))
+    ppo_cfg, rfs_cfg = cfg["ppo"], cfg["rfs"]
+    env_cfg = parse_franka_leap_env_cfg(eval_cfg["task_id"], run_mode=RL_MODE, device="cuda:0", num_envs=args_cli.num_envs)
+    env_cfg.episode_length_s += rfs_cfg.get("num_warmup_steps", 0) * env_cfg.decimation * env_cfg.sim.dt  # as train.py
+    env = gym.make(eval_cfg["task_id"], cfg=env_cfg)
+    rfs = RFSWrapper.from_cfg(env, diffusion_path=os.path.join(_UWLAB_DIR, eval_cfg["diffusion_path"]), rfs_cfg=rfs_cfg,
+                              gamma=ppo_cfg["gamma"], noise_dims=parse_dims(rfs_cfg["noise_dims"]),
+                              residual_dims=parse_dims(rfs_cfg["residual_dims"]), asymmetric_ac=True)
+    isaac = env.unwrapped
+    meta = MetaEpisodeManager(isaac, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 1.0))
+    rfs.attach_meta(meta)
+    obj = isaac.scene["grasp_object"]
+    origins = isaac.scene.env_origins
+    N, dev = isaac.num_envs, isaac.device
+    ep_len = int(isaac.max_episode_length)
+    steps = args_cli.steps or int(1.2 * args_cli.meta_episodes * ep_len)
+
+    obs, _ = rfs.reset()
+    assert set(obs["policy"]) >= {"meta_ep_onehot", "meta_inner_reset", "meta_alpha"}
+    print(f"[check] after reset: inner_idx={meta.inner_idx[:4].tolist()} alpha={meta.alpha[:4].tolist()} "
+          f"inner_reset flag in obs={obs['policy']['meta_inner_reset'][:4, 0].tolist()}", flush=True)
+    starts = [dict(t=0, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
+                   alpha=meta.alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev))]
+    noise_checks = []
+    for t in range(steps):
+        act = torch.cat([torch.zeros(N, rfs.n_residual_flat, device=dev),
+                         torch.randn(N, rfs.n_noise * rfs.policy_horizon, device=dev)], 1)
+        alpha_before = meta.alpha.clone()
+        obs, _, term, trunc, _ = rfs.step(act)
+        reset = rfs.last_inner_reset
+        if not bool(reset.any()):
+            assert torch.equal(alpha_before, meta.alpha), "alpha changed without a reset"
+        else:
+            assert bool(reset.all()), "envs are expected to reset in lockstep"
+            starts.append(dict(t=t + 1, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
+                               alpha=meta.alpha.clone(), done=term.clone()))
+            assert float(obs["policy"]["meta_inner_reset"].min()) == 1.0, "inner_reset flag missing after reset"
+        if t % 50 == 7 and meta.noise.last_clean is not None:
+            c, nz, m = meta.noise.last_clean, meta.noise.last_noisy, meta.noise.last_objmask
+            a = meta.alpha.view(-1, 1, 1)
+            non_cube_max = (nz - c).abs().masked_select(~m[:, None, :]).max().item()
+            resid = (nz - (1 - a) * c)  # = a * eps on cube points
+            ratios = [(resid[i][:, m[i]].std() / meta.alpha[i]).item() for i in range(N) if meta.alpha[i] > 0.05]
+            noise_checks.append((t, non_cube_max, min(ratios), max(ratios), int(m.sum(1).float().mean())))
+
+    print(f"[check] episode length {ep_len} env steps; {len(starts)} episode starts at steps {[s['t'] for s in starts]}")
+    ok = True
+    for k, s in enumerate(starts):
+        same_as_first = None
+        first = max(j for j in range(k + 1) if bool((starts[j]["idx"] == 0).all()))
+        # attempt 1 is observed after the 20 warmup steps (cube may settle a little); later attempts right at reset,
+        # so compare the observed reset position with the pinned pose, and the pinned pose with the meta-start one
+        dxy = max((s["xy"] - s["pin"]).norm(dim=1).max().item() if k > 0 else 0.0,
+                  (s["pin"] - starts[first]["pin"]).norm(dim=1).max().item())
+        dalpha = (s["alpha"] - starts[first]["alpha"]).abs().max().item()
+        print(f"  start {k}: step {s['t']:4d}  attempt {int(s['idx'][0]) + 1}  done={bool(s['done'].any())}  "
+              f"max |reset xy - pinned meta-start xy| = {dxy * 100:.2f} cm  max |alpha - meta-start alpha| = {dalpha:.3g}  "
+              f"alpha[:3]={[round(x, 3) for x in s['alpha'][:3].tolist()]}")
+        if k > 0:
+            new_meta = bool((s["idx"] == 0).all())
+            if bool(s["done"].all()) != new_meta or bool(s["done"].any()) != new_meta:
+                print("   FAIL: done should fire exactly at meta-episode starts"); ok = False
+            if not new_meta and (dxy > 0.002 or dalpha > 0):
+                print("   FAIL: pose/alpha not pinned within the meta-episode"); ok = False
+            if new_meta:
+                prev = starts[k - 1]
+                moved = (s["xy"] - prev["xy"]).norm(dim=1).min().item()
+                if moved < 1e-4 or torch.equal(s["alpha"], prev["alpha"]):
+                    print("   FAIL: new meta-episode did not resample pose/alpha"); ok = False
+    for t, ncm, rlo, rhi, ncube in noise_checks:
+        print(f"  noise @ step {t}: max |change| on non-cube points = {ncm:.2e}; cube residual std / alpha in "
+              f"[{rlo:.3f}, {rhi:.3f}]; ~{ncube} cube points")
+        if ncm > 0 or rlo < 0.8 or rhi > 1.2:
+            ok = False
+    print("[check] PASS" if ok else "[check] FAIL", flush=True)
+    env.close()
+
+
+if __name__ == "__main__":
+    main()
+    app.close()
