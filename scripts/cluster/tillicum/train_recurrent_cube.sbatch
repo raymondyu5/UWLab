@@ -2,7 +2,7 @@
 # Recurrent RFS on GraspCube (H200): LSTM actor+critic, 3-episode meta-episodes (pinned cube pose), cube point-cloud
 # noise a ~ U[0,1] per meta-episode, warm start from flat RFS ckpt 150. Same as scripts/cluster/train_recurrent_cube.sbatch.
 # Physics-only (no cameras, no eval video). No wandb credentials here: progress in the log and <run>/meta_train.jsonl.
-# 24 h max (weirdlab QoS: normal/debug/interactive); continue with EXTRA-free resubmit + --checkpoint if needed.
+# 24 h max (weirdlab QoS: normal/debug/interactive); to continue, resubmit with train.py --checkpoint <last model_*.zip>.
 # Submit: CLUSTER=tillicum scripts/cluster/submit.sh scripts/cluster/tillicum/train_recurrent_cube.sbatch
 #SBATCH --job-name=rec_cube
 #SBATCH --account=weirdlab
