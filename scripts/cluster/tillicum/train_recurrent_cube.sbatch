@@ -2,15 +2,16 @@
 # Recurrent RFS on GraspCube (H200): LSTM actor+critic, 3-episode meta-episodes (pinned cube pose), cube point-cloud
 # noise a ~ U[0,1] per meta-episode, warm start from flat RFS ckpt 150. Same as scripts/cluster/train_recurrent_cube.sbatch.
 # Physics-only (no cameras, no eval video). No wandb credentials here: progress in the log and <run>/meta_train.jsonl.
+# 24 h max (weirdlab QoS: normal/debug/interactive); continue with EXTRA-free resubmit + --checkpoint if needed.
 # Submit: CLUSTER=tillicum scripts/cluster/submit.sh scripts/cluster/tillicum/train_recurrent_cube.sbatch
 #SBATCH --job-name=rec_cube
 #SBATCH --account=weirdlab
 #SBATCH --partition=gpu-h200
-#SBATCH --qos=long
+#SBATCH --qos=normal
 #SBATCH --gres=gpu:h200:1
 #SBATCH -c 8
 #SBATCH --mem=128G
-#SBATCH --time=48:00:00
+#SBATCH --time=24:00:00
 #SBATCH --output=/gpfs/scrubbed/wph52/UWLab/logs/slurm/%x-%j.out
 cd /gpfs/scrubbed/wph52/UWLab
 nvidia-smi --query-gpu=name,driver_version --format=csv
