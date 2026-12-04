@@ -8,7 +8,7 @@ R=${UWLAB_REMOTE_DIR:-/gpfs/scrubbed/wph52/UWLab}
 JOB=${SLURM_JOB_ID:-interactive}
 for d in home isaac-cache-kit isaac-sim-data isaac-cache-ov isaac-cache-pip isaac-cache-gl isaac-cache-compute \
          outputs data_storage hf_cache tmp/$JOB/isaaclab; do mkdir -p $B/$d; done
-mkdir -p $R/logs
+mkdir -p $R/logs $B/home/.cache/ov $B/home/.cache/pip $B/home/.cache/nvidia/GLCache $B/home/.nv/ComputeCache  # bind targets under /root
 OVERLAY=(); [ "${USE_OVERLAY:-1}" != 0 ] && OVERLAY=(--overlay $B/overlay.img:ro)
 
 # --fakeroot + --home $B/home:/root mirrors klone, where --fakeroot maps the klone home to /root: pip --user packages
