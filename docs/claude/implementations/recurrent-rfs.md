@@ -24,11 +24,18 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
     of the actor_/critic_ CombinedExtractors, so the flat-policy inputs are unchanged.
   - The default path (no meta) is unchanged.
 - **recurrent_policy.py** (`RecurrentAsymmetricPolicy`, subclass of `AsymmetricActorCriticPolicy`)
-  - Actor: `LSTM_a([f_a, ep_onehot, inner_reset])`, then `pi_mlp([f_a, h_a])`.
-  - Critic: `LSTM_c([f_c, ep_onehot, inner_reset, alpha])`, then `vf_mlp([f_c, h_c])`.
+  - Actor: `h_a = LSTM_a(LayerNorm([f_a, ep_onehot, inner_reset]))`, then
+    `pi_mlp[1:](pi_mlp[0](f_a) + g_a * h_proj_a(h_a))`, where `g_a` is a scalar gate initialized to 0.
+  - Critic: the same, with `alpha` added to the LSTM input and its own gate `g_c`.
   - Hidden size 256, separate LSTMs. State resets at meta-episode starts by masking.
-  - `load_flat_ppo(zip)` copies a flat checkpoint and zero-fills the LSTM columns of the first MLP layers, so the
-    initial outputs equal the flat policy's exactly (verified: max diff 0.0).
+  - `load_flat_ppo(zip)` copies a flat checkpoint (every shape matches). With the gates at 0, the initial outputs equal
+    the flat policy's exactly (verified: max diff 0.0).
+  - **Why a gate (v2, 2026-12-03).** The first version fed `[f, h]` into `pi_mlp` and zero-filled the h columns.
+    - A freshly initialized LSTM's output is nearly constant across samples, and Adam moves each of the 256 new
+      columns by about lr per step. Together they act like a bias with about 256x the step size.
+    - The first 4096-env run drifted: approx_kl above 10 within a few minibatches of the second update, and attempt-1
+      success fell from 0.08 to 0.02 by rollout 3. It was stopped (`logs/rfs/ABANDONED_RecurrentCube_local_1203_2104_zerocols`).
+    - A single gate opens the memory path at the speed of one parameter.
 - **recurrent_buffer.py / recurrent_ppo.py**
   - The buffer stores LSTM states at the start of each 50-step segment. Minibatches are whole segments (4096
     samples = 81 segments), so the update is truncated BPTT.
