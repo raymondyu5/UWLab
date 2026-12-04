@@ -4,4 +4,6 @@ source "$(dirname "$0")/config.sh"
 [ $# -ge 1 ] || { echo "usage: $0 <sbatch file> [sbatch args]" >&2; exit 1; }
 script=$1; shift
 "$(dirname "$0")/push.sh" >/dev/null || exit $?
-ssh "$REMOTE_HOST" "cd $REMOTE_DIR && mkdir -p logs/slurm && ICL_ARGS=\"$ICL_ARGS\" sbatch --export=ALL $* $script"
+# Forward the per-job knobs the sbatch files read (unset ones stay unset).
+fwd=""; for v in OUT NUM_ENVS RFS; do [ -n "${!v+x}" ] && fwd+="$v=$(printf %q "${!v}") "; done
+ssh "$REMOTE_HOST" "cd $REMOTE_DIR && mkdir -p logs/slurm && $fwd ICL_ARGS=\"$ICL_ARGS\" sbatch --export=ALL $* $script"

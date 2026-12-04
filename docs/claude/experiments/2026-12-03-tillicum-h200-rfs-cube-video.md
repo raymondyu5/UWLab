@@ -13,3 +13,10 @@ First UWLab run on Tillicum. The H200s have no RTX renderer, so the video comes 
 - Video: `logs/eval/cube_rfs_h200/eval/step_0000000000/videos/episode_000_success.mp4` (env 0, trial 1, 123 frames,
   10 Hz). Reach, grasp, lift; the hand lets the cube down near the end of the episode.
 - Local check before Tillicum (RTX 5090, same flags, 4 envs): `logs/eval/warp_render_local/`.
+
+## MIG slice (h200_1g.18gb), same day
+
+Same eval on one MIG slice (job 562861, 2 CPUs, 32 GB RAM), 64 envs x 5 trials: success_rate 0.709 (227/320),
+success_ever 0.772; job time 3 min 14 s (full H200: 2 min 17 s). Smoke test (562860): 51.7 ms/frame, 455 ms first
+frame. The 18 GB slice holds the 64-env eval. Results/video: `logs/eval/cube_rfs_h200_mig/` (pulled locally; on
+Tillicum this run wrote into `logs/eval/cube_rfs_h200/` because `OUT` was not forwarded yet; fixed in submit.sh).

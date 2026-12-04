@@ -20,6 +20,15 @@ Same local-edit / rsync / Slurm / Apptainer loop as klone ([remote-workflow.md](
 - `UWLab_Docker/home` is mounted as `/root` (with `--fakeroot`, as on klone). Its `.local/lib/python3.11/site-packages` is a copy of klone's `~/.local/lib/python3.11/site-packages` (torch_geometric, torch_cluster, zarr, ...): re-copy it after installing new `pip --user` packages on klone.
 - Checkpoints are not pushed (logs/ is excluded): rsync the run dirs you need into `logs/` on Tillicum by hand.
 - Slurm: `--account=weirdlab --partition=gpu-h200 --gres=gpu:h200:1`, QoS `normal` (24 h), `debug` (1 h), `long` (7 d).
+- MIG slices (1/7 H200, 18 GB, ~1/7 the billing): partition `gpu-h200-mig` (one node, g024, 56 slices), max 2 CPUs
+  per slice. Override the sbatch header on submit:
+  `MIG="--partition=gpu-h200-mig --gres=gpu:h200_1g.18gb:1 --qos=normal -c 2 --mem=32G"`, then
+  `OUT=logs/eval/cube_rfs_h200_mig CLUSTER=tillicum scripts/cluster/submit.sh scripts/cluster/tillicum/eval_cube_rfs_video.sbatch $MIG`.
+  Measured 2026-12-03: Warp render 51.7 ms/frame (vs 18.6 on a full H200); the 64-env RFS cube eval fits in 18 GB and
+  took 3 min 14 s of job time (vs 2 min 17 s), success 0.709 (full H200: 0.688).
+- `submit.sh` forwards `OUT`, `NUM_ENVS`, `RFS` from your local shell to the job (other env vars are not sent).
+- `sacct` / `scontrol` on Tillicum sometimes report stale states (a job shown COMPLETED that is still running): trust
+  the job's log file.
 
 ## Rendering: no RTX on the H200s
 
