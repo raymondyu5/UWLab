@@ -73,6 +73,7 @@ from stable_baselines3 import PPO  # noqa: E402
 
 import uwlab_tasks  # noqa: E402,F401
 from uwlab_tasks.manager_based.manipulation.grasp.config.franka_leap.grasp_franka_leap import (  # noqa: E402
+    EVAL_MODE,
     RL_MODE,
     parse_franka_leap_env_cfg,
 )
@@ -229,8 +230,6 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
     prev_len = isaac_env.episode_length_buf.clone()
     keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "interrupted")
     tr = {k: [] for k in keys}
-    if frames_out is not None:
-        rfs_env._collect_substep_frames = True
     for t in range(steps):
         m = isaac_env.metrics.get_metrics_tensors()
         pos = obj.data.root_pos_w
@@ -255,12 +254,16 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
         action, _ = model.predict(obs_np, deterministic=False)
         obs_dict, _, term, trunc, _ = rfs_env.step(torch.as_tensor(action, dtype=torch.float32, device=dev))
         obs_np = _sb3_process_obs(obs_dict)
-        if frames_out is not None and rfs_env.last_substep_frames:
-            frames_out.extend(f for f in rfs_env.last_substep_frames if f is not None)
+        if frames_out is not None:
+            rgb = scene["fixed_camera"].data.output["rgb"][:4, ..., :3].cpu().numpy()  # envs 0-3 -> 2x2 grid
+            if len(rgb) == 4:
+                rgb = np.concatenate([np.concatenate(rgb[:2], 1), np.concatenate(rgb[2:], 1)], 0)
+            else:
+                rgb = rgb[0]
+            frames_out.append(rgb.copy())
         done |= (term | trunc).to(dev)
         if bool(done.all()):
             break
-    rfs_env._collect_substep_frames = False
     pert._clear_push()
     return {k: torch.stack(v).cpu().numpy() for k, v in tr.items()}
 
@@ -273,16 +276,19 @@ def main():
     device = eval_cfg.get("device", "cuda:0")
     task_id = eval_cfg["task_id"]
 
-    env_cfg = parse_franka_leap_env_cfg(task_id, run_mode=RL_MODE, device=device, num_envs=args_cli.num_envs)
+    # RL mode strips the scene cameras; for video keep the per-env fixed camera (eval mode, RGB only)
+    run_mode = EVAL_MODE if args_cli.video else RL_MODE
+    env_cfg = parse_franka_leap_env_cfg(task_id, run_mode=run_mode, device=device, num_envs=args_cli.num_envs)
+    if args_cli.video:
+        env_cfg.scene.train_camera = None
+        if hasattr(env_cfg.events, "reset_camera"):
+            env_cfg.events.reset_camera = None
+        env_cfg.scene.fixed_camera.data_types = ["rgb"]
     env_cfg.seed = args_cli.seed
     env_cfg.events.randomize_object_material = None  # sampled by Perturber instead
     env_cfg.events.randomize_object_mass = None
     env_cfg.events.log_object_mass = None
-    if not args_cli.video:
-        env_cfg.scene.fixed_camera = None
-        if hasattr(env_cfg.events, "reset_fixed_camera"):
-            env_cfg.events.reset_fixed_camera = None
-    env = gym.make(task_id, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
+    env = gym.make(task_id, cfg=env_cfg)
 
     policies = [p.strip() for p in args_cli.policies.split(",") if p.strip()]
     ckpts = [p for p in policies if p != "base"]
