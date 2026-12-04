@@ -4,7 +4,9 @@ Sanity check for meta-episodes (scripts/reinforcement_learning/sb3/rfs/meta_epis
 Runs the base CFM (zero residual, N(0, I) noise) through RFSWrapper + MetaEpisodeManager for a bit more than one
 meta-episode and checks:
   - the cube start pose of attempts 2..N equals attempt 1's, and changes at the next meta-episode;
-  - alpha is constant within a meta-episode and resampled at the next one;
+  - the meta-episode's base alpha is constant within it and resampled at the next one; with --curriculum c the attempt's
+    alpha is base * (1 - c (n-1-k)/(n-1));
+  - every attempt has the same number of policy steps (warmup after auto-resets);
   - done (terminated) fires only at meta-episode ends;
   - the noise changes only cube points, with residual std = alpha.
 
@@ -31,6 +33,7 @@ parser.add_argument("--rfs_cfg", default="configs/rl/arm_rfs_joint_recurrent_cfg
 parser.add_argument("--num_envs", type=int, default=16)
 parser.add_argument("--meta_episodes", type=int, default=3)
 parser.add_argument("--steps", type=int, default=0, help="default: 1.2 meta-episodes")
+parser.add_argument("--curriculum", type=float, default=0.5)
 AppLauncher.add_app_launcher_args(parser)
 args_cli, _ = parser.parse_known_args()
 app = AppLauncher(args_cli).app
@@ -59,6 +62,7 @@ def main():
     isaac = env.unwrapped
     meta = MetaEpisodeManager(isaac, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 1.0))
     rfs.attach_meta(meta)
+    meta.set_curriculum(args_cli.curriculum)
     obj = isaac.scene["grasp_object"]
     origins = isaac.scene.env_origins
     N, dev = isaac.num_envs, isaac.device
@@ -70,7 +74,7 @@ def main():
     print(f"[check] after reset: inner_idx={meta.inner_idx[:4].tolist()} alpha={meta.alpha[:4].tolist()} "
           f"inner_reset flag in obs={obs['policy']['meta_inner_reset'][:4, 0].tolist()}", flush=True)
     starts = [dict(t=0, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
-                   alpha=meta.alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev))]
+                   alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev))]
     noise_checks = []
     for t in range(steps):
         act = torch.cat([torch.zeros(N, rfs.n_residual_flat, device=dev),
@@ -83,7 +87,7 @@ def main():
         else:
             assert bool(reset.all()), "envs are expected to reset in lockstep"
             starts.append(dict(t=t + 1, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
-                               alpha=meta.alpha.clone(), done=term.clone()))
+                               alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=term.clone()))
             assert float(obs["policy"]["meta_inner_reset"].min()) == 1.0, "inner_reset flag missing after reset"
         if t % 50 == 7 and meta.noise.last_clean is not None:
             c, nz, m = meta.noise.last_clean, meta.noise.last_noisy, meta.noise.last_objmask
@@ -102,21 +106,31 @@ def main():
         # so compare the observed reset position with the pinned pose, and the pinned pose with the meta-start one
         dxy = max((s["xy"] - s["pin"]).norm(dim=1).max().item() if k > 0 else 0.0,
                   (s["pin"] - starts[first]["pin"]).norm(dim=1).max().item())
-        dalpha = (s["alpha"] - starts[first]["alpha"]).abs().max().item()
+        dalpha = (s["base"] - starts[first]["base"]).abs().max().item()
+        k_att = s["idx"].float()
+        n_att = args_cli.meta_episodes
+        want = s["base"] * (1 - args_cli.curriculum * (n_att - 1 - k_att) / max(n_att - 1, 1))
+        dcur = (s["alpha"] - want).abs().max().item()
         print(f"  start {k}: step {s['t']:4d}  attempt {int(s['idx'][0]) + 1}  done={bool(s['done'].any())}  "
-              f"max |reset xy - pinned meta-start xy| = {dxy * 100:.2f} cm  max |alpha - meta-start alpha| = {dalpha:.3g}  "
+              f"max |reset xy - pinned meta-start xy| = {dxy * 100:.2f} cm  max |base alpha - meta-start| = {dalpha:.3g}  |alpha - curriculum| = {dcur:.1e}  "
               f"alpha[:3]={[round(x, 3) for x in s['alpha'][:3].tolist()]}")
+        if dcur > 1e-6:
+            print("   FAIL: attempt alpha does not follow the curriculum"); ok = False
         if k > 0:
             new_meta = bool((s["idx"] == 0).all())
             if bool(s["done"].all()) != new_meta or bool(s["done"].any()) != new_meta:
                 print("   FAIL: done should fire exactly at meta-episode starts"); ok = False
-            if not new_meta and (dxy > 0.002 or dalpha > 0):
+            if not new_meta and (dxy > 0.01 or dalpha > 0):
                 print("   FAIL: pose/alpha not pinned within the meta-episode"); ok = False
             if new_meta:
                 prev = starts[k - 1]
                 moved = (s["xy"] - prev["xy"]).norm(dim=1).min().item()
-                if moved < 1e-4 or torch.equal(s["alpha"], prev["alpha"]):
+                if moved < 1e-4 or torch.equal(s["base"], prev["base"]):
                     print("   FAIL: new meta-episode did not resample pose/alpha"); ok = False
+    lens = [b["t"] - a["t"] for a, b in zip(starts[:-1], starts[1:])]
+    print(f"  attempt lengths (policy steps): {lens}")
+    if len(set(lens)) != 1:
+        print("   FAIL: attempts have different lengths"); ok = False
     for t, ncm, rlo, rhi, ncube in noise_checks:
         print(f"  noise @ step {t}: max |change| on non-cube points = {ncm:.2e}; cube residual std / alpha in "
               f"[{rlo:.3f}, {rhi:.3f}]; ~{ncube} cube points")

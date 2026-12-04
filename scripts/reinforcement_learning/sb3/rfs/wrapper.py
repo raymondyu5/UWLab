@@ -151,6 +151,10 @@ class RFSWrapper:
         # Optional meta-episode manager (meta_episode.MetaEpisodeManager), set via attach_meta().
         self.meta = None
         self.last_inner_reset: torch.Tensor | None = None  # any env reset during the last step() (inner or meta)
+        # Run the env's internal warmup plus num_warmup_steps after auto-resets too (set by attach_meta), so every
+        # episode has the same number of policy steps as the first one after an explicit reset().
+        self.warmup_on_auto_reset = False
+        self._warned_partial_reset = False
 
         self.policy, metadata = _load_cfm_checkpoint(diffusion_path, self.device)
         self.policy.model = torch.compile(self.policy.model)
@@ -285,6 +289,7 @@ class RFSWrapper:
           meta_alpha (1): point-cloud noise level (privileged: critic only in the recurrent policy).
         Call before building the SB3 vec env (it reads the obs space at construction)."""
         self.meta = meta
+        self.warmup_on_auto_reset = True
         space = self.env.unwrapped.single_observation_space["policy"]
         box = lambda d: gym.spaces.Box(low=-np.inf, high=np.inf, shape=(d,), dtype=np.float32)
         space.spaces.update({"meta_ep_onehot": box(meta.n_episodes), "meta_inner_reset": box(1), "meta_alpha": box(1)})
@@ -809,6 +814,9 @@ class RFSWrapper:
         # Reset formatter history for envs that auto-reset during this PPO step.
         # Use zeros for their past_actions update to match episode-start behavior.
         has_reset = bool(any_reset.any())  # single GPU->CPU sync, reused below
+        warmed = False
+        if has_reset and self.warmup_on_auto_reset:
+            warmed = self._warmup_after_auto_reset(any_reset)
         if has_reset:
             self.formatter.reset_envs(any_reset, self.last_obs["policy"])
             masked_action = self.last_action.clone()
@@ -838,6 +846,8 @@ class RFSWrapper:
             if profiling:
                 e_pcd_emb_start = self._evt()
             self.last_pcd_embedding = cfm_result["pcd_feat"].detach()
+            if warmed:  # the env moved on through the warmup: embed the post-warmup cloud, as reset() does
+                self.last_pcd_embedding = self._compute_pcd_embedding()
             if profiling:
                 e_pcd_emb_end = self._evt()
 
@@ -893,6 +903,28 @@ class RFSWrapper:
             self._prof_record(timings, mem)
 
         return self._add_meta_obs(self._strip_ppo_obs(self.last_obs)), rewards, terminated, truncated, info
+
+    def _warmup_after_auto_reset(self, any_reset: torch.Tensor) -> bool:
+        """Same warmup as reset() (the env's internal num_warmup_steps, then ours) after an auto-reset. Episodes are
+        timeout-only and all envs reset together, so this runs for all envs at once; with a partial reset it is skipped
+        (warmup actions would disturb the envs that did not reset)."""
+        if not bool(any_reset.all()):
+            if not self._warned_partial_reset:
+                print("[RFSWrapper] warmup_on_auto_reset: partial reset, skipping warmup (episodes not in lockstep)")
+                self._warned_partial_reset = True
+            return False
+        env = self.env.unwrapped
+        n = int(getattr(env.cfg, "num_warmup_steps", 0)) + int(self.num_warmup_steps)
+        if n <= 0:
+            return False
+        warmup_act = env.cfg.warmup_action(env)
+        for _ in range(n):
+            obs, _, _, _, _ = self.env.step(warmup_act)
+            self.last_obs = obs
+        if self.finger_filter is not None:
+            self.finger_filter.reset()
+            self.finger_filter(env.scene["robot"].data.joint_pos[:, 7:])
+        return True
 
     def _do_warmup(self):
         if self.num_warmup_steps <= 0:

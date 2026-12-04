@@ -84,6 +84,10 @@ parser.add_argument("--meta_episodes", type=int, default=0,
 parser.add_argument("--cube_noise", type=str, default=None,
                     help="'lo:hi': per-meta-episode point-cloud noise level a ~ U[lo, hi] on the object's points only, "
                          "x' = (1-a) x + a N(0, I). Needs --meta_episodes.")
+parser.add_argument("--total_timesteps", type=int, default=600_000_000)
+parser.add_argument("--noise_curriculum", type=int, default=0,
+                    help="Per-attempt noise ramp within a meta-episode (attempt k of n gets a * (1 - c (n-1-k)/(n-1))), "
+                         "c decaying linearly from 1 to 0 over this many rollouts. 0 = off (fixed level).")
 parser.add_argument("--init_from", type=str, default=None,
                     help="Warm-start the recurrent policy from a flat RFS PPO .zip (LSTM inputs zero-initialized).")
 
@@ -299,9 +303,12 @@ def main():
         lo, hi = (float(x) for x in (args_cli.cube_noise or "0:0").split(":"))
         meta = MetaEpisodeManager(env.unwrapped, n_episodes=args_cli.meta_episodes, alpha_range=(lo, hi),
                                   cube_only=True)
-        rfs_env.attach_meta(meta)
+        rfs_env.attach_meta(meta)  # also turns on warmup after auto-resets: every attempt has the same length
+        if args_cli.noise_curriculum > 0:
+            meta.set_curriculum(1.0)  # MetaTrainLogCallback decays it
         print(f"[INFO] Meta-episodes: {args_cli.meta_episodes} episodes, object pose pinned, "
-              f"object point-cloud noise a ~ U[{lo}, {hi}]")
+              f"object point-cloud noise a ~ U[{lo}, {hi}], warmup after every reset, "
+              f"noise curriculum over {args_cli.noise_curriculum} rollouts")
     if args_cli.recurrent:
         assert args_cli.asymmetric_ac and meta is not None and use_gpu_buffer, \
             "--recurrent needs --asymmetric_ac, --meta_episodes and gpu_buffer"
@@ -452,13 +459,14 @@ def main():
     if is_rank0:
         if meta is not None:
             # RFSEvalCallback resets the env (would break meta-episodes / LSTM state): log from training rollouts instead
-            callbacks.append(MetaTrainLogCallback(rfs_env, log_dir=log_dir, save_interval=eval_interval))
+            callbacks.append(MetaTrainLogCallback(rfs_env, log_dir=log_dir, save_interval=eval_interval,
+                                                  curriculum_rollouts=args_cli.noise_curriculum))
         else:
             callbacks.append(eval_cb)
 
     with contextlib.suppress(KeyboardInterrupt):
         agent.learn(
-            total_timesteps=600_000_000,
+            total_timesteps=args_cli.total_timesteps,
             callback=callbacks,
             progress_bar=True,
             log_interval=1,

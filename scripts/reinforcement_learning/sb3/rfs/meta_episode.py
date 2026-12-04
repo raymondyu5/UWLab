@@ -3,7 +3,13 @@ Meta-episodes (RL^2-style) and point-cloud observation noise for the grasp tasks
 
 A meta-episode is ``n_episodes`` consecutive env episodes that share
   - the object's start pose (sampled by the env's own reset event at the first episode, re-applied at the next ones), and
-  - one point-cloud noise level ``alpha`` (sampled per meta-episode, or set from outside).
+  - one point-cloud noise level ``base_alpha`` (sampled per meta-episode, or set from outside).
+
+Noise curriculum (``set_curriculum(c)``, c in [0, 1]): attempt k (0-based) of n gets
+    alpha = base_alpha * (1 - c * (n - 1 - k) / (n - 1)),
+i.e. with c = 1 the noise ramps up over the attempts (0, base/2, base for n = 3): early attempts see the cube more
+clearly, so the policy succeeds more often early in training and later attempts reward remembering where the cube was.
+Training decays c from 1 to 0 (MetaTrainLogCallback); c = 0 (the default, and in evaluation) is a fixed level.
 
 Everything is driven from inside the env reset (the ``reset_object`` event term func is wrapped), so the observations
 computed right after a reset, including the warmup frames, already see the pinned pose and the new noise level, for both
@@ -63,7 +69,8 @@ class MetaEpisodeManager:
 
     Attributes (all per env, on the env device):
         inner_idx:     attempt index within the current meta-episode (0 .. n_episodes-1); -1 before the first reset
-        alpha:         point-cloud noise level of the current meta-episode
+        base_alpha:    point-cloud noise level of the current meta-episode
+        alpha:         noise level of the current attempt (= base_alpha when the curriculum is off)
         meta_start:    True if the most recent reset of that env started a new meta-episode
         inner_reset:   True from a reset until the consumer clears it (RFSWrapper clears it after building an obs)
         pose:          pinned object root pose (world frame, pos + wxyz quat)
@@ -91,6 +98,8 @@ class MetaEpisodeManager:
         self.pose = torch.zeros(n, 7, device=dev)
         self.noise = PcNoise(isaac_env, cube_only=cube_only)
         self.alpha = self.noise.alpha  # same tensor: updated in place
+        self.base_alpha = torch.zeros_like(self.alpha)
+        self.curriculum = 0.0
         # Optional override: callable(env_ids tensor) -> alpha tensor, e.g. fixed per-env levels for evaluation.
         self.alpha_fn = None
         self._wrap_reset_event(reset_term)
@@ -100,6 +109,16 @@ class MetaEpisodeManager:
             return self.alpha_fn(env_ids).to(self.alpha.device, self.alpha.dtype)
         lo, hi = self.alpha_range
         return lo + (hi - lo) * torch.rand(len(env_ids), device=self.alpha.device)
+
+    def set_curriculum(self, c: float) -> None:
+        """Strength of the per-attempt noise ramp (0 = off). Takes effect at the next reset."""
+        self.curriculum = float(min(max(c, 0.0), 1.0))
+
+    def attempt_scale(self, idx: torch.Tensor) -> torch.Tensor:
+        n = self.n_episodes
+        if n <= 1 or self.curriculum == 0.0:
+            return torch.ones_like(idx, dtype=self.alpha.dtype)
+        return 1.0 - self.curriculum * (n - 1 - idx).to(self.alpha.dtype) / (n - 1)
 
     def force_new_meta(self) -> None:
         """Make the next reset of every env start a new meta-episode (e.g. at the start of an eval trial)."""
@@ -141,7 +160,8 @@ class MetaEpisodeManager:
             if new_ids.numel() > 0:
                 if "pose" in captured:
                     self.pose[new_ids] = captured["pose"][new]
-                self.alpha[new_ids] = self.sample_alpha(new_ids)
+                self.base_alpha[new_ids] = self.sample_alpha(new_ids)
+            self.alpha[ids] = self.base_alpha[ids] * self.attempt_scale(idx)
             if self.pin_pose and cont_ids.numel() > 0:
                 write(self.pose[cont_ids], env_ids=cont_ids)  # velocities were already zeroed by the original event
 
