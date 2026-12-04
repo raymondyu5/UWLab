@@ -10,6 +10,8 @@ conditions, so startup is paid once. Every perturbation is applied at runtime:
   armgain_<s>         arm joint PD stiffness and damping x s
   handgain_<s>        hand joint PD stiffness and damping x s
   delay_<k>           env actions delayed k control steps (100 ms each)
+  pcnoise             observation noise on the point cloud: x' = (1-a) x + a * N(0, I), fresh noise every step, one
+                      a per episode from --pc_noise_levels (env i -> levels[i % L]); also pcnoise_<a> (fixed a)
   push_<k>            random pushes on the cube: every 1 s a random-direction force of k x cube weight for 0.2 s\n                      (k=1 gives ~2 m/s if unresisted, so use k <= 1)
 
 The env's own mass/friction reset events are disabled; this script samples those values itself.
@@ -50,6 +52,10 @@ parser.add_argument("--num_trials", type=int, default=2)
 parser.add_argument("--seed", type=int, default=1)
 parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
+parser.add_argument("--pc_noise_levels", type=str, default="0,0.005,0.01,0.02,0.03,0.05,0.075,0.1,0.2,0.5,1.0",
+                    help="alphas for the 'pcnoise' condition; env i gets levels[i %% L] (balanced, one level per episode)")
+parser.add_argument("--record_pc", type=int, default=0,
+                    help="pcnoise: save clean+noisy point clouds, cube and hand for envs 0..K-1 in trial 0 (for viser)")
 add_speed_args(parser)
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -99,7 +105,9 @@ def parse_condition(name: str):
     if name == "nominal":
         return "nominal", None
     kind, _, val = name.partition("_")
-    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push"):
+    if name == "pcnoise":
+        return "pcnoise", None
+    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise"):
         raise ValueError(f"unknown condition {name!r}")
     return kind, float(val)
 
@@ -125,6 +133,10 @@ class Perturber:
         self.weight = (self.mass0[:, 0] * 9.81).to(isaac_env.device)  # N, default mass
         self.kind, self.val = "nominal", None
         self._orig_env_step = rfs_env.env.step
+        self.pc_alpha = torch.zeros(self.n, device=isaac_env.device)
+        self.pc_levels = [float(x) for x in args_cli.pc_noise_levels.split(",")]
+        self.last_pc_clean = self.last_pc_noisy = None
+        self._wrap_pc_obs()
         self._delay_buf = None
         self.rng = np.random.default_rng(args_cli.seed)
 
@@ -143,6 +155,36 @@ class Perturber:
         if self.kind == "delay" and self.val > 0:
             self.rfs_env.env.step = self._delayed_step
         self._clear_push()
+
+    def _wrap_pc_obs(self):
+        """Wrap the seg_pc observation term: x' = (1 - a) x + a * eps, eps ~ N(0, I) fresh per call, a per env."""
+        om = self.env.observation_manager
+        names = om._group_obs_term_names["policy"]
+        if "seg_pc" not in names:
+            raise RuntimeError("policy obs has no seg_pc term")
+        cfg = om._group_obs_term_cfgs["policy"][names.index("seg_pc")]
+        orig = cfg.func
+
+        def noisy_pc(env, **kw):
+            pc = orig(env, **kw)  # (N, 3, P)
+            self.last_pc_clean = pc
+            a = self.pc_alpha.view(-1, 1, 1).to(pc.dtype)
+            out = (1 - a) * pc + a * torch.randn_like(pc) if bool((self.pc_alpha > 0).any()) else pc
+            self.last_pc_noisy = out
+            return out
+
+        cfg.func = noisy_pc
+
+    def before_reset(self):
+        """Set the per-env point-cloud noise level before reset so warmup/history observations are noisy too."""
+        a = torch.zeros(self.n, device=self.env.device)
+        if self.kind == "pcnoise":
+            if self.val is None:
+                lv = torch.tensor(self.pc_levels, device=self.env.device)
+                a = lv[torch.arange(self.n, device=self.env.device) % len(lv)]
+            else:
+                a[:] = self.val
+        self.pc_alpha = a
 
     def _delayed_step(self, action):
         k = int(self.val)
@@ -211,9 +253,11 @@ def contact_any(isaac_env):
     return (torch.stack(forces, 1) > CONTACT_N).any(1)
 
 
-def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
-    """One synchronized episode in all envs; returns per-step traces (T, N) for robustness_metrics."""
+def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None):
+    """One synchronized episode in all envs; returns per-step traces (T, N) for robustness_metrics.
+    pc_out: dict to fill with per-step point clouds / poses of envs 0..K-1 (K = args_cli.record_pc)."""
     dev = rfs_env.device
+    pert.before_reset()
     obs_dict, _ = rfs_env.reset()
     # mass/friction set after reset events and warmup; takes effect from the first policy step
     pert.on_trial_start()
@@ -251,6 +295,14 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
         tr["jump"].append((pos[:, :2] - prev_pos[:, :2]).norm(dim=1))
         tr["env_reset"].append(reset_seen & ~done)
         prev_pos, prev_len = pos.clone(), ep_len.clone()
+        if pc_out is not None:
+            K = args_cli.record_pc
+            # rfs_env.last_obs holds the noisy cloud the CFM/PointNet see at this step; last_pc_clean is the matching clean one
+            for k, v in (("pc_noisy", rfs_env.last_obs["policy"]["seg_pc"][:K]), ("pc_clean", pert.last_pc_clean[:K]),
+                         ("cube_pose", torch.cat([pos[:K] - origins[:K], obj.data.root_quat_w[:K]], 1)),
+                         ("hand_pos", scene["robot"].data.body_pos_w[:K][:, hand_ids] - origins[:K, None]),
+                         ("succ", m["is_success"][:K].float())):
+                pc_out.setdefault(k, []).append(v.detach().float().cpu().numpy().astype(np.float16 if k.startswith("pc") else np.float32))
 
         pert.before_step(t)
         action, _ = model.predict(obs_np, deterministic=False)
@@ -267,7 +319,9 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None):
         if bool(done.all()):
             break
     pert._clear_push()
-    return {k: torch.stack(v).cpu().numpy() for k, v in tr.items()}
+    out = {k: torch.stack(v).cpu().numpy() for k, v in tr.items()}
+    out["pc_alpha"] = pert.pc_alpha.cpu().numpy()[None]  # (1, N)
+    return out
 
 
 def main():
@@ -331,7 +385,13 @@ def main():
             traces = []
             for trial in range(args_cli.num_trials):
                 frames = [] if (args_cli.video and trial == 0) else None
-                traces.append(run_trial(rfs_env, isaac_env, model, pert, frames))
+                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind == "pcnoise") else None
+                traces.append(run_trial(rfs_env, isaac_env, model, pert, frames, pc_rec))
+                if pc_rec:
+                    rec = {k: np.stack(v) for k, v in pc_rec.items()}
+                    rec["alpha"] = pert.pc_alpha[: args_cli.record_pc].cpu().numpy()
+                    rec["target"] = np.array([0.55, 0.0, 0.35], np.float32)
+                    np.savez_compressed(os.path.join(args_cli.output_dir, f"pcrec__{tag}__{cond}.npz"), **rec)
                 if frames:
                     import imageio
                     vdir = os.path.join(args_cli.output_dir, "videos")
@@ -339,7 +399,7 @@ def main():
                     fps = 1.0 / (isaac_env.cfg.sim.dt * isaac_env.cfg.decimation)
                     imageio.mimsave(os.path.join(vdir, f"{tag}__{cond}.mp4"), frames, fps=fps)
             T = min(x["succ"].shape[0] for x in traces)
-            tr = {k: np.concatenate([x[k][:T] for x in traces], axis=1) for k in traces[0]}
+            tr = {k: np.concatenate([x[k][:T] for x in traces], axis=1) for k in traces[0]}  # pc_alpha: (1, N_total)
             np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cond}.npz"), **tr)
             s = summarize(episode_metrics(tr))
             s.update(policy=tag, policy_path=pol, condition=cond, seconds=round(time.time() - t0, 1))
