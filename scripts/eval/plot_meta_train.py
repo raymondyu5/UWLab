@@ -80,8 +80,10 @@ def main():
     for i, spec in enumerate(a.ref):
         path, lab = spec.split(":", 1)
         xr, gr = load(path)
-        ax.plot(xr, smooth(gr("meta/success"), a.smooth), color=GREYS[min(i + 1, 2)], lw=1.8, ls="--",
-                label=f"{lab}, all attempts")
+        keep = xr <= x.max()
+        for k, ls in ((1, ":"), (3, "--")):
+            ax.plot(xr[keep], smooth(gr(f"meta/success_att{k}"), a.smooth)[keep], color=GREYS[min(i + 1, 2)], lw=1.8,
+                    ls=ls, label=f"{lab}, attempt {k}")
     ax.set_title("training success by attempt (a ~ U[0, 1])")
     ax.set_ylim(0, max(0.4, ax.get_ylim()[1]))
 
