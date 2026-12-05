@@ -14,7 +14,7 @@ the same cube pose and cube-only noise a ~ U[0,1], gamma 0.995, critic warm-up 1
 | `RecurrentCube_v7_meta3_noise0-1_curric500_local_1204_1136` (v7) | local 5090 | v6 + `memory_adam_eps` 1e-8 | stopped at rollout 70 (ckpt 50) for v8: memory weights moving, no success gain yet |
 | `RecurrentCube_v8_cleanbase_local_1204_1328` | local 5090 | per-episode noise (misread spec) | stopped at rollout 4 |
 | `RecurrentCube_v8_cleanbase_curric500_local_1204_1347` (v8) | local 5090 | per-meta-episode noise + curriculum over 500 rollouts (as v6), base sees clean cloud, actor LSTM = proprio/action/reward, memory Adam eps 1e-8, no wrist reward | running |
-| `RecurrentCube_v8_noisybase_meta3_noise0-1_curric500_h200_567541` (v8, seed 1) | Tillicum H200 | same, but the base policy sees the noisy cloud | submitted (per-episode-noise job 567444 cancelled before starting) |
+| `RecurrentCube_v8_noisybase_meta3_noise0-1_curric500_h200_567541` (v8, seed 1) | Tillicum H200 | same, but the base policy sees the noisy cloud | cancelled after 1 h of running (per-episode-noise job 567444 cancelled before starting) |
 | `RecurrentCube_v7_meta3_noise0-1_curric500_h200_566975` (v7, seed 1) | Tillicum H200, job 566975 | v6 + `memory_adam_eps` 1e-8 | submitted (replaced the still-pending v6 seed-1 job 566517) |
 
 ## Eval: v3 @ rollout 150 vs flat ckpt 150 (Tillicum MIG job 565153)
