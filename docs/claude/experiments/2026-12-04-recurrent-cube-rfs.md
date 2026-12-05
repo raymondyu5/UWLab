@@ -141,3 +141,17 @@ cube noise a ~ U[0,1] per meta-episode with eps fixed per meta-episode (`--fixed
 | `RecurrentCube_distill_beta0_s0_local_1204_2313` | local 5090 | 0 | running |
 | `RecurrentCube_distill_beta0.5_s1_h200_569065` | Tillicum H200, job 569065 | 0.5 -> 0 over 50 rollouts | submitted |
 | `RecurrentCube_distill_beta0_s2_a40_25001397` | Delta A40, job 25001397 | 0 | submitted |
+
+### Distillation, local β=0, rollouts 1–50 (2026-12-05)
+Averaged over rollouts 30–50 (training rollouts, α ~ U[0,1], fixed per-meta-episode noise):
+
+| attempt | success, α 0–.05 | success, α .5–1 | distill error, α 0–.05 | distill error, α .5–1 |
+|---|---|---|---|---|
+| 1 | 0.22 | 0.16 | 0.0081 | 0.0107 |
+| 2 | 0.32 | 0.25 | 0.0057 | 0.0084 |
+| 3 | 0.35 | 0.29 | 0.0049 | 0.0068 |
+
+- Later attempts beat attempt 1 at every noise level, with lower distillation error. This is the first run where attempts differ, so memory is being used.
+- But low-noise success fell from the teacher's 0.65 to about 0.22, at the same error at all α: the student mostly ignores the noisy cloud (useless for most α ~ U[0,1]) and locates the cube from memory of earlier attempts, plus the clean base.
+- Possible cause: the unweighted MSE is dominated by the 368 steering dims; the 23 residual dims get little weight.
+- Plot: logs/eval/recurrent_cube/distill_local_r50.png. Tillicum 569065 running; Delta 25001397 pending.
