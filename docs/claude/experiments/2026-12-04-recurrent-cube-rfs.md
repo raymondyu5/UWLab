@@ -94,6 +94,13 @@ points. Goal metric: steps to first success per attempt (`meta/first_success_ste
   of later attempts being faster at a fixed noise level (needs the metacube eval with c = 0).
 - Curves: `logs/eval/recurrent_cube/curves/v8_learning_curve.png`.
 
+### v8 at rollout 100 (local)
+- h_proj_actor std 0.060, actor LSTM W_ih 0.137, W_hh 0.039 (still moving).
+- Rollouts 91-100, success by attempt: v8 0.70/0.31/0.19, v6 0.57/0.22/0.13. Attempt 3 by bin: v8 0.81/0.80/0.58/0.15/0.00,
+  v6 0.79/0.71/0.32/0.07/0.00, so v8 is about 1.8x v6 at a 0.1-0.2 and 2x at 0.2-0.5.
+- Steps to first success, attempt 2 vs 3 at the same bin (the bin is the attempt's own alpha): 51/50/63/72/70 vs
+  50/52/61/71/76. Later attempts are not yet faster at matched noise.
+
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
   baseline with an explicit temporal average of cube points (tests whether memory helps here at all; noise is redrawn
