@@ -54,7 +54,8 @@ def main():
 
     x, get = load(a.run)
     has_grasp = np.isfinite(get("meta/first_grasp_steps_att1")).any()
-    n = 3 if has_grasp else 2
+    has_bc = np.isfinite(get("meta/bc_att1")).any()
+    n = 2 + has_grasp + has_bc
     fig, axes = plt.subplots(1, n, figsize=(5.6 * n, 4.2))
 
     ax = axes[0]
@@ -94,6 +95,16 @@ def main():
                     label=f"attempt {k}")
         ax.set_title("policy steps to first grasp (episodes that grasped)")
         ax.set_ylabel("steps")
+
+    if has_bc:
+        ax = axes[-1]
+        for k in (1, 2, 3):
+            ax.plot(x, smooth(get(f"meta/bc_att{k}_a0.5-1"), a.smooth), color=BLUES[2 * k - 1], lw=2,
+                    label=f"attempt {k}, a in 0.5-1")
+        ax.plot(x, smooth(get("meta/bc_att1_a0-0.05"), a.smooth), color="grey", lw=1.5, ls=":",
+                label="attempt 1, a in 0-0.05")
+        ax.set_title("distillation error vs teacher (MSE of action means)")
+        ax.set_yscale("log")
 
     for ax in axes:
         ax.set_xlabel("rollout (4096 envs x 200 steps)")
