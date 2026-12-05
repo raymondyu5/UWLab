@@ -123,3 +123,28 @@ Motivation: flat ckpt 150 collapses under cube-only noise (docs/claude/experimen
 - The (1-a) factor also shrinks cube coordinates toward the robot base; see the pc-noise experiment caveat.
 - The actor doesn't see alpha (only the critic does). It sees the attempt index and the reset flag, both of which are
   available on a real robot.
+
+## Asymmetric distillation warm start (2026-12-04, user request; plan in docs/claude/ideas/asteroid-recurrent-distill.md)
+After v8 showed no memory use, the student is warm-started by on-policy DAgger from the flat teacher (ASTEROID-style).
+- `distill.py` `RecurrentDistill(RecurrentRFSPPO)`, enabled with `train.py --distill` (needs `--recurrent
+  --base_clean_pc --init_from <flat zip>`):
+  - The teacher is a frozen copy of the student right after `load_flat_ppo` (h_proj = 0, so it is exactly the flat
+    policy). Its obs are the student's, with `actor_pcd_emb` replaced by `teacher_pcd_emb`.
+  - The student acts, sampling from its Gaussian; its log_std is frozen at the teacher's.
+  - `--dagger_beta b --dagger_beta_rollouts K`: an env executes the teacher's sampled action for a whole meta-episode
+    with probability beta, decaying linearly to 0 over K rollouts.
+  - Every step is labelled with the teacher's mean action (clipped to [-3, 3]).
+  - Loss: `bc_coef * MSE(mu_s, mu_t) + vf_coef * value MSE`, computed over whole seq_len segments with truncated BPTT.
+    No KL stop.
+- `RFSWrapper.attach_meta(teacher_obs=True)` adds `teacher_pcd_emb`: the CFM's `pcd_feat`, i.e. the clean cloud in
+  clean-base mode, exactly what the flat policy's `actor_pcd_emb` is in flat training. After a warmup it is recomputed
+  from the clean cloud.
+- `--fixed_noise` (train and eval):
+  - `CachedSamplePC` labels each sampled object point with its source vertex (`last_object_index`).
+  - `PcNoise.fixed_eps` holds one N(0, I) eps per vertex for the whole meta-episode, redrawn at the next one.
+  - The cube cloud is still re-subsampled every step, but its noise is a consistent distortion, so averaging over time
+    gains nothing. The point cloud is not in the actor's memory (`memory_inputs: proprio`, user decision).
+- `MetaTrainLogCallback` also logs `meta/bc_att<k>[_a<bin>]`: the mean per-step student-teacher action error per attempt
+  and noise bin. At high noise, a lower error on attempts 2-3 than on attempt 1 means the memory is used.
+- PPO fine-tuning afterwards: `--init_from <distilled zip>` (`load_flat_ppo` keeps h_proj when the checkpoint has it).
+- Cluster: `scripts/cluster/{tillicum,delta}/distill_recurrent_cube.sbatch` (SEED, BETA, BETA_ROLLOUTS, ROLLOUTS).
