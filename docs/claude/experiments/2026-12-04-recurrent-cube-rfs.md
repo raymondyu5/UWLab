@@ -124,3 +124,20 @@ metacube, c = 0, 300 envs x 4 trials, 120 meta-episodes per level, every attempt
   baseline with an explicit temporal average of cube points (tests whether memory helps here at all; noise is redrawn
   every step, so averaging should denoise).
 - Evaluate later v5 checkpoints (local and Tillicum).
+
+## Distillation warm start (ASTEROID-style, 2026-12-04 late)
+Design: docs/claude/implementations/recurrent-rfs.md "Asymmetric distillation warm start". Teacher = flat ckpt 150 on the
+clean cloud; student = v8 architecture (memory = proprio/action/reward, no point cloud); base sees the clean cloud;
+cube noise a ~ U[0,1] per meta-episode with eps fixed per meta-episode (`--fixed_noise`); 150 rollouts.
+- Local check (`check_meta_episodes.py --fixed_noise --teacher_obs --base_clean_pc --curriculum 0`): PASS. Cube residual =
+  a * held vertex eps (err 1e-7), eps table constant within a meta-episode and redrawn at the next. The cube mesh is
+  cached as 128 vertices, about 70 of them per frame.
+- Smoke (256 envs, `logs/checks/DistillSmoke_local_1204_2311*.log`): at init the distillation error per noise bin is
+  0.0007 / 0.004 / 0.013 / 0.055 / 0.22 (a 0-0.05 ... 0.5-1). After one update it is about 0.01 in every bin. PPO from
+  the distilled zip loads (h_proj kept) with ratio_dev 8.5e-5.
+
+| run | where | DAgger beta | status |
+|---|---|---|---|
+| `RecurrentCube_distill_beta0_s0_local_1204_2313` | local 5090 | 0 | running |
+| `RecurrentCube_distill_beta0.5_s1_h200_569065` | Tillicum H200, job 569065 | 0.5 -> 0 over 50 rollouts | submitted |
+| `RecurrentCube_distill_beta0_s2_a40_25001397` | Delta A40, job 25001397 | 0 | submitted |
