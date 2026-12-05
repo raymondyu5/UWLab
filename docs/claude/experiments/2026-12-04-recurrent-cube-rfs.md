@@ -101,6 +101,12 @@ points. Goal metric: steps to first success per attempt (`meta/first_success_ste
 - Steps to first success, attempt 2 vs 3 at the same bin (the bin is the attempt's own alpha): 51/50/63/72/70 vs
   50/52/61/71/76. Later attempts are not yet faster at matched noise.
 
+### v8 at rollout 150 (local)
+- h_proj_actor std 0.075, actor LSTM W_ih 0.150. Success by attempt (rollouts 141-150) 0.66/0.34/0.22; attempt 3 by bin
+  0.84/0.82/0.67/0.20/0.01. Steps to first success, attempt 2 vs 3 by bin: 49/49/58/66/68 vs 48/49/57/67/66 (no gain).
+- Metacube evals (c = 0, equal-length attempts) submitted on Tillicum MIG: v8@150 with `--base_clean_pc` (job 568337,
+  `logs/eval/recurrent_cube/v8_150`), flat ckpt 150 re-run with equal lengths (job 568338, `.../flat_150_eqlen`).
+
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
   baseline with an explicit temporal average of cube points (tests whether memory helps here at all; noise is redrawn
