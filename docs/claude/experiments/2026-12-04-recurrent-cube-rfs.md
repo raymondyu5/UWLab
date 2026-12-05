@@ -155,3 +155,17 @@ Averaged over rollouts 30–50 (training rollouts, α ~ U[0,1], fixed per-meta-e
 - But low-noise success fell from the teacher's 0.65 to about 0.22, at the same error at all α: the student mostly ignores the noisy cloud (useless for most α ~ U[0,1]) and locates the cube from memory of earlier attempts, plus the clean base.
 - Possible cause: the unweighted MSE is dominated by the 368 steering dims; the 23 residual dims get little weight.
 - Plot: logs/eval/recurrent_cube/distill_local_r50.png. Tillicum 569065 running; Delta 25001397 pending.
+
+### Distillation final (rollout 150) and metacube eval (2026-12-05)
+- Training, rollout 150: local s0 att2/att3 success 0.56/0.63; Tillicum (β 0.5→0, s1) 0.42/0.54. The local run overtook Tillicum in rollouts 100–150, so no evidence yet that the β warm-up helps.
+- Metacube eval of the local ckpt 150 (`--base_clean_pc --fixed_noise`, 300 envs × 4 trials, flat ckpt 150 re-run with fixed noise): logs/eval/recurrent_cube/compare_distill_local/ (v8 row is from the older per-step-noise eval).
+
+| policy | att1, α=0 | att3, α=0 | att1, α=1 | att3, α=1 | mean att1 | mean att3 | att3−att1 (paired, mean) |
+|---|---|---|---|---|---|---|---|
+| distill (local s0) | 0.27 | 0.57 | 0.42 | 0.57 | 0.32 | 0.51 | +0.19 (every level +0.14 to +0.30, ±0.05) |
+| flat ckpt 150 | 0.69 | 0.70 | 0 | 0 | 0.29 | 0.29 | −0.01 |
+| v8 PPO | 0.81 | 0.86 | 0 | 0 | 0.52 | 0.52 | 0.00 |
+
+- First policy with a real memory effect: attempt 3 beats attempt 1 by about 0.19 at every noise level, and is about 8 steps faster to first success (56.7 vs 64.4).
+- But the student is fully noise-invariant: success is flat in α, so it ignores the cloud even at α=0 (0.27 vs flat 0.69). Its cube information comes from the clean base and from memory of earlier attempts.
+- Next: PPO fine-tune from the distilled ckpt (`RecurrentCube_ppo_from_distill_s0_local_1205_0315`, no curriculum, fixed noise, 300 rollouts). Tillicum ckpt eval: job 569241.
