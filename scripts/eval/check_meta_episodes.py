@@ -121,7 +121,7 @@ def main():
                 err = max(((resid[i] - meta.alpha[i] * held[i])[:, m[i]]).abs().max().item() for i in range(N))
                 eps_snaps.append((n_meta, meta.noise.eps.clone()))
                 print(f"  [t={t}] fixed noise: max |residual - alpha * held vertex eps| on cube points = {err:.1e}; "
-                      f"meta-episode #{n_meta}", flush=True)
+                      f"meta-episode #{n_meta}; {meta.noise.eps.shape[1]} object vertices", flush=True)
                 if err > 1e-4:
                     ok_base[0] = False
                     print("   FAIL: cube residual is not alpha * held vertex eps")
@@ -174,7 +174,8 @@ def main():
     for t, ncm, rlo, rhi, ncube in noise_checks:
         print(f"  noise @ step {t}: max |change| on non-cube points = {ncm:.2e}; cube residual std / alpha in "
               f"[{rlo:.3f}, {rhi:.3f}]; ~{ncube} cube points")
-        if ncm > 0 or rlo < 0.8 or rhi > 1.2:
+        tol = 0.3 if args_cli.fixed_noise else 0.2  # fixed eps: one table per env, so the per-env ratio spreads more
+        if ncm > 0 or rlo < 1 - tol or rhi > 1 + tol:
             ok = False
     if args_cli.fixed_noise:
         same = [torch.equal(a[1], b[1]) for a, b in zip(eps_snaps[:-1], eps_snaps[1:]) if a[0] == b[0]]
