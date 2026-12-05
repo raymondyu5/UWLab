@@ -181,3 +181,4 @@ Averaged over rollouts 30–50 (training rollouts, α ~ U[0,1], fixed per-meta-e
 | 3 | 0.66 | 0.68 | 0.68 | 0.63 | 0.61 |
 
   Steps to first success: att1 57–66, att3 51–54. Attempt 1 is recovering fast (0.28 → 0.60 at low α); the gap from attempt 1 to attempt 3 is shrinking at low α (+0.06) but holds at high α (+0.15). Metacube eval of ckpt 50: Tillicum job 569535.
+- Metacube eval of PPO fine-tune ckpt 50 (logs/eval/recurrent_cube/compare_ppo_distill_50/): mean att1 0.59, att3 0.63 (flat 0.29/0.29, distill-only 0.32/0.51). At α ≤ 0.05 att1 is 0.61–0.68, about flat level (0.62–0.78); at α = 0.2 it is 0.56 vs flat 0.08; at α = 1, 0.44 vs 0. Paired att3−att1: about 0 for α ≤ 0.3, +0.09/+0.12/+0.14 (±0.05) at α = 0.5/0.75/1. RL mostly raised attempt 1; the memory gain now shows only at high noise.
