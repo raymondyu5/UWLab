@@ -59,6 +59,9 @@ parser.add_argument("--pc_noise_levels", type=str, default="0,0.005,0.01,0.02,0.
 parser.add_argument("--base_clean_pc", action="store_true", default=False,
                     help="meta-episodes: the CFM base policy sees the clean cloud, only the PPO actor the noisy one "
                          "(must match how the recurrent policy was trained)")
+parser.add_argument("--fixed_noise", action="store_true", default=False,
+                    help="meta-episodes: cube noise eps held per object vertex for the whole meta-episode (as train.py "
+                         "--fixed_noise), not redrawn every step")
 parser.add_argument("--meta_episodes", type=int, default=3,
                     help="'metacube' condition: attempts per meta-episode (same cube start pose, one noise level)")
 parser.add_argument("--meta_levels", type=str, default="0,0.02,0.05,0.075,0.1,0.2,0.3,0.5,0.75,1",
@@ -431,7 +434,8 @@ def main():
     isaac_env = rfs_env.env.unwrapped
     meta = None
     if use_meta:
-        meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True)
+        meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True,
+                                  fixed_noise=args_cli.fixed_noise)
         rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
     sb3_env = Sb3VecEnvWrapper(rfs_env)
     pert = Perturber(isaac_env, rfs_env, meta)

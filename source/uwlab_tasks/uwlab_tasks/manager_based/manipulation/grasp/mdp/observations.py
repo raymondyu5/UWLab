@@ -117,8 +117,13 @@ class CachedSamplePC:
         self._last_timing: dict = {}
         # Opt-in (eval tooling): carry a per-point "is object" label through sampling/crop/permutation and expose it as
         # self.last_object_mask (B, num_downsample_points) bool. Output points and RNG use are unchanged.
+        # Also self.last_object_index (B, num_downsample_points) long: index of the source object vertex of each
+        # sampled point (-1 for robot points), and self.num_object_points (vertices in the cached object mesh), so
+        # per-vertex noise can be held fixed while the subsample changes every step (PcNoise.fixed_eps).
         self.track_object_mask = False
         self.last_object_mask = None
+        self.last_object_index = None
+        self.num_object_points = 0
 
     def get_seg_pc(self, env):
         if not self.mesh_init:
@@ -205,7 +210,10 @@ class CachedSamplePC:
         if self.track_object_mask:
             n_robot = arm_vertices.shape[1] + hand_vertices.shape[1]
             label = torch.zeros(*all_pcd.shape[:2], 1, device=all_pcd.device, dtype=all_pcd.dtype)
-            label[:, n_robot:] = 1.0
+            n_obj = all_pcd.shape[1] - n_robot
+            self.num_object_points = n_obj
+            # label = 1 + object vertex index (exact in float32 below 2^24), 0 for robot points
+            label[:, n_robot:, 0] = torch.arange(1, n_obj + 1, device=all_pcd.device, dtype=all_pcd.dtype)
             all_pcd = torch.cat([all_pcd, label], dim=-1)  # crop masks on xyz only; zero-filled tail gets label 0
         points_index = torch.randperm(all_pcd.shape[1]).to(env.device)
         sampled_pcd = all_pcd[:, points_index[: self.num_downsample_points * 10]]
@@ -223,6 +231,7 @@ class CachedSamplePC:
         sampled_pcd = sampled_pcd[:, perm]
         if self.track_object_mask:
             self.last_object_mask = sampled_pcd[..., 3] > 0.5
+            self.last_object_index = torch.round(sampled_pcd[..., 3]).long() - 1
             sampled_pcd = sampled_pcd[..., :3].contiguous()
 
         if self.pcd_noise > 0:

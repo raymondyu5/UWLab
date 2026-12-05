@@ -12,6 +12,8 @@ meta-episodes and LSTM states, so recurrent runs use this callback instead:
   - noise curriculum: if ``curriculum_rollouts`` > 0, sets ``meta.set_curriculum(c)`` at every rollout start with c
     decaying linearly from 1 (rollout 0) to 0 (rollout ``curriculum_rollouts``); logged as meta/curriculum.
 Bins use the noise level of the attempt itself (``meta.alpha``), which under the curriculum is below the meta-episode's.
+Distillation (model has ``_last_bc_step``, RecurrentDistill): also the mean per-step student-teacher action error per
+attempt and per (attempt, bin), ``meta/bc_att<k>[_a<bin>]`` (mean over the attempt's steps, then over attempts).
 """
 
 import json
@@ -43,6 +45,7 @@ class MetaTrainLogCallback(BaseCallback):
         self.t = torch.zeros(n, dtype=torch.long, device=dev)            # policy steps into the current attempt
         self.first_grasp = torch.zeros(n, dtype=torch.long, device=dev)  # 0 = not grasped yet
         self.first_succ = torch.zeros(n, dtype=torch.long, device=dev)   # 0 = no success yet
+        self.bc_ep = torch.zeros(n, device=dev)                           # sum of per-step distillation error
         self._zero_counts()
 
     def _zero_counts(self):
@@ -52,6 +55,8 @@ class MetaTrainLogCallback(BaseCallback):
         self.gr = torch.zeros(self.n_att, self.n_bins, device=dev)       # episodes with a grasp
         self.gsteps = torch.zeros(self.n_att, self.n_bins, device=dev)   # sum of steps to first grasp over those
         self.ssteps = torch.zeros(self.n_att, self.n_bins, device=dev)   # sum of steps to first success (successes)
+        self.bc = torch.zeros(self.n_att, self.n_bins, device=dev)       # sum over attempts of mean per-step bc error
+        self.has_bc = False
 
     def curriculum_value(self) -> float:
         if self.curriculum_rollouts <= 0:
@@ -73,6 +78,10 @@ class MetaTrainLogCallback(BaseCallback):
             return True
         self.succ_ever |= seen["is_success"].bool()
         self.t += 1
+        bc = getattr(self.model, "_last_bc_step", None)
+        if bc is not None:
+            self.bc_ep += bc.float()
+            self.has_bc = True
         newly_s = self.succ_ever & (self.first_succ == 0)
         self.first_succ[newly_s] = self.t[newly_s]
         if "is_grasped" in seen:
@@ -89,6 +98,8 @@ class MetaTrainLogCallback(BaseCallback):
             self.gr.view(-1).index_add_(0, flat, (fg > 0).float())
             self.gsteps.view(-1).index_add_(0, flat, fg.float())
             self.ssteps.view(-1).index_add_(0, flat, self.first_succ[ids].float())
+            self.bc.view(-1).index_add_(0, flat, self.bc_ep[ids] / self.t[ids].clamp(min=1).float())
+            self.bc_ep[ids] = 0
             self.first_succ[ids] = 0
             self.succ_ever[ids] = False
             self.first_grasp[ids] = 0
@@ -106,6 +117,7 @@ class MetaTrainLogCallback(BaseCallback):
         if float(self.cnt.sum()) == 0:
             return
         cnt, suc, gr, gs, ss = self.cnt.cpu(), self.suc.cpu(), self.gr.cpu(), self.gsteps.cpu(), self.ssteps.cpu()
+        bcs, has_bc = self.bc.cpu(), self.has_bc
         rate = lambda s, c: float(s / c) if c > 0 else None
         log = {"rollout": self._rollouts, "timesteps": self.num_timesteps,
                "meta/curriculum": self.meta.curriculum}
@@ -119,6 +131,10 @@ class MetaTrainLogCallback(BaseCallback):
                 log[f"meta/success_att{a + 1}_a{tag}"] = rate(suc[a, j], cnt[a, j])
                 log[f"meta/first_grasp_steps_att{a + 1}_a{tag}"] = rate(gs[a, j], gr[a, j])
                 log[f"meta/first_success_steps_att{a + 1}_a{tag}"] = rate(ss[a, j], suc[a, j])
+                if has_bc:
+                    log[f"meta/bc_att{a + 1}_a{tag}"] = rate(bcs[a, j], cnt[a, j])
+            if has_bc:
+                log[f"meta/bc_att{a + 1}"] = rate(bcs[a].sum(), cnt[a].sum())
         for j in range(self.n_bins):
             tag = f"{ALPHA_BINS[j]:g}-{min(ALPHA_BINS[j + 1], 1.0):g}"
             log[f"meta/success_a{tag}"] = rate(suc[:, j].sum(), cnt[:, j].sum())
@@ -135,6 +151,12 @@ class MetaTrainLogCallback(BaseCallback):
                             for a in range(self.n_att) if log[f"meta/success_att{a + 1}"] is not None)
             print(f"[meta] rollout {self._rollouts}: success={log['meta/success']:.3f}  {att}  "
                   f"(n={log['meta/episodes']}, curriculum {self.meta.curriculum:.3f})", flush=True)
+            if has_bc:
+                hi = [log.get(f"meta/bc_att{a + 1}_a0.2-0.5") for a in range(self.n_att)]
+                print(f"[meta] rollout {self._rollouts}: bc by attempt " +
+                      " ".join(f"att{a + 1}={log[f'meta/bc_att{a + 1}']:.4f}" for a in range(self.n_att)
+                               if log.get(f"meta/bc_att{a + 1}") is not None) +
+                      "  | a 0.2-0.5: " + " ".join("nan" if v is None else f"{v:.4f}" for v in hi), flush=True)
         if wandb.run is not None:
             wandb.log({k: v for k, v in log.items() if v is not None and k.startswith("meta/")},
                       step=self.num_timesteps)

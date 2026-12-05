@@ -19,6 +19,10 @@ explicit ``env.reset()`` and the auto-resets inside ``env.step``. All buffers ar
 ``PcNoise`` wraps the policy ``seg_pc`` observation term: x' = (1 - a) x + a * eps, eps ~ N(0, I) redrawn every call, a per
 env; with ``cube_only`` only the object's points are changed (needs ``CachedSamplePC.track_object_mask``, which labels the
 points without changing them).
+With ``fixed_eps`` (MetaEpisodeManager(fixed_noise=True)), eps is one N(0, I) draw per object-mesh vertex, held for the
+whole meta-episode (redrawn at each new meta-episode, or each attempt with per_episode_alpha): the cloud is still
+re-subsampled every step, but each sampled cube point keeps its vertex's eps, so the noisy cube is a consistent blob and
+averaging over time does not remove the noise.
 """
 
 from __future__ import annotations
@@ -45,6 +49,10 @@ class PcNoise:
         self.return_clean = False
         self.alpha = torch.zeros(isaac_env.num_envs, device=isaac_env.device)
         self.last_clean = self.last_noisy = self.last_objmask = None
+        # fixed_eps: per-env, per-object-vertex eps (N, V, 3), redrawn for envs flagged in eps_stale (resample_eps)
+        self.fixed_eps = False
+        self.eps = None
+        self.eps_stale = torch.ones(isaac_env.num_envs, dtype=torch.bool, device=isaac_env.device)
 
         def noisy_pc(env, **kw):
             pc = orig(env, **kw)  # (N, 3, P)
@@ -55,7 +63,7 @@ class PcNoise:
                 out = pc
             else:
                 a = self.alpha.view(-1, 1, 1).to(pc.dtype)
-                noisy = (1 - a) * pc + a * torch.randn_like(pc)
+                noisy = (1 - a) * pc + a * (self._fixed_eps(pc) if self.fixed_eps else torch.randn_like(pc))
                 if self.cube_only:
                     if objmask is None:
                         raise RuntimeError("cube-only noise needs CachedSamplePC.track_object_mask")
@@ -66,6 +74,28 @@ class PcNoise:
             return pc if self.return_clean else out
 
         cfg.func = noisy_pc
+
+    def resample_eps(self, env_ids: torch.Tensor) -> None:
+        """fixed_eps: draw new per-vertex eps for these envs at their next observation."""
+        self.eps_stale[env_ids] = True
+
+    def _fixed_eps(self, pc: torch.Tensor) -> torch.Tensor:
+        """(N, 3, P) eps for the sampled points: each point gets its source vertex's held eps (robot points get
+        vertex 0's, but cube_only masks them out)."""
+        idx = getattr(self.sampler, "last_object_index", None)
+        n_v = int(getattr(self.sampler, "num_object_points", 0))
+        if idx is None or n_v <= 0:
+            raise RuntimeError("fixed_eps needs CachedSamplePC.track_object_mask (vertex indices)")
+        n = pc.shape[0]
+        if self.eps is None or self.eps.shape[1] != n_v:
+            self.eps = torch.randn(n, n_v, 3, device=pc.device, dtype=pc.dtype)
+            self.eps_stale.zero_()
+        elif bool(self.eps_stale.any()):
+            ids = self.eps_stale.nonzero(as_tuple=True)[0]
+            self.eps[ids] = torch.randn(len(ids), n_v, 3, device=pc.device, dtype=pc.dtype)
+            self.eps_stale.zero_()
+        g = self.eps.gather(1, idx.clamp(min=0).unsqueeze(-1).expand(-1, -1, 3))  # (N, P, 3)
+        return g.permute(0, 2, 1).to(pc.dtype)
 
 
 class MetaEpisodeManager:
@@ -88,6 +118,7 @@ class MetaEpisodeManager:
         cube_only: bool = True,
         pin_pose: bool = True,
         per_episode_alpha: bool = False,
+        fixed_noise: bool = False,
         object_name: str = "grasp_object",
         reset_term: str = "reset_object",
     ):
@@ -103,6 +134,7 @@ class MetaEpisodeManager:
         self.inner_reset = torch.ones(n, dtype=torch.bool, device=dev)
         self.pose = torch.zeros(n, 7, device=dev)
         self.noise = PcNoise(isaac_env, cube_only=cube_only)
+        self.noise.fixed_eps = bool(fixed_noise)  # eps held per meta-episode (per attempt with per_episode_alpha)
         self.alpha = self.noise.alpha  # same tensor: updated in place
         self.base_alpha = torch.zeros_like(self.alpha)
         self.curriculum = 0.0
@@ -168,6 +200,7 @@ class MetaEpisodeManager:
             samp_ids = ids if self.per_episode_alpha else new_ids
             if samp_ids.numel() > 0:
                 self.base_alpha[samp_ids] = self.sample_alpha(samp_ids)
+                self.noise.resample_eps(samp_ids)
             self.alpha[ids] = self.base_alpha[ids] * self.attempt_scale(idx)
             if self.pin_pose and cont_ids.numel() > 0:
                 write(self.pose[cont_ids], env_ids=cont_ids)  # velocities were already zeroed by the original event

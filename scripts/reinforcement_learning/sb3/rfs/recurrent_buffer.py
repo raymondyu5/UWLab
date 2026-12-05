@@ -22,6 +22,7 @@ class RecurrentSamples(NamedTuple):
     returns: th.Tensor
     episode_starts: th.Tensor  # (T, n_seq)
     states: tuple              # 4 x (1, n_seq, H)
+    teacher_actions: th.Tensor | None = None  # distillation: teacher action means (T*n_seq, A)
 
 
 class GpuRecurrentRolloutBuffer(GpuDictRolloutBuffer):
@@ -38,9 +39,16 @@ class GpuRecurrentRolloutBuffer(GpuDictRolloutBuffer):
         super().reset()
         n_seg = self.buffer_size // self.seq_len
         self.seg_states = [th.zeros(n_seg, self.n_envs, self.lstm_hidden, device=self.device) for _ in range(4)]
+        self.teacher_actions = None  # allocated on the first add with a teacher action
 
-    def add_recurrent(self, obs, action, reward, episode_start, value, log_prob, states) -> None:
-        """``states``: the LSTM states fed to the policy at this step (before the episode-start mask)."""
+    def add_recurrent(self, obs, action, reward, episode_start, value, log_prob, states, teacher_action=None) -> None:
+        """``states``: the LSTM states fed to the policy at this step (before the episode-start mask).
+        ``teacher_action``: (n_envs, A) teacher action mean for distillation (optional)."""
+        if teacher_action is not None:
+            if self.teacher_actions is None:
+                self.teacher_actions = th.zeros(self.buffer_size, self.n_envs, teacher_action.shape[-1],
+                                                device=self.device)
+            self.teacher_actions[self.pos] = teacher_action
         if self.pos % self.seq_len == 0:
             seg = self.pos // self.seq_len
             for buf, s in zip(self.seg_states, states):
@@ -69,4 +77,5 @@ class GpuRecurrentRolloutBuffer(GpuDictRolloutBuffer):
                 returns=flat(self.returns),
                 episode_starts=self.episode_starts[t_idx, e_idx],
                 states=tuple(buf[seg, env].unsqueeze(0).contiguous() for buf in self.seg_states),
+                teacher_actions=flat(self.teacher_actions) if self.teacher_actions is not None else None,
             )

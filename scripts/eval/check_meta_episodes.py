@@ -8,7 +8,10 @@ meta-episode and checks:
     alpha is base * (1 - c (n-1-k)/(n-1));
   - every attempt has the same number of policy steps (warmup after auto-resets);
   - done (terminated) fires only at meta-episode ends;
-  - the noise changes only cube points, with residual std = alpha.
+  - the noise changes only cube points, with residual std = alpha;
+  - with --fixed_noise: the residual on each cube point equals alpha * its vertex's held eps, the eps table is constant
+    within a meta-episode and redrawn at the next one;
+  - with --teacher_obs (needs --base_clean_pc): the obs has a finite teacher_pcd_emb.
 
   ./uwlab.sh -p scripts/eval/check_meta_episodes.py --num_envs 16 --headless
 """
@@ -36,6 +39,8 @@ parser.add_argument("--steps", type=int, default=0, help="default: 1.2 meta-epis
 parser.add_argument("--curriculum", type=float, default=0.5)
 parser.add_argument("--per_episode", action="store_true", default=False)
 parser.add_argument("--base_clean_pc", action="store_true", default=False)
+parser.add_argument("--fixed_noise", action="store_true", default=False)
+parser.add_argument("--teacher_obs", action="store_true", default=False)
 AppLauncher.add_app_launcher_args(parser)
 args_cli, _ = parser.parse_known_args()
 app = AppLauncher(args_cli).app
@@ -63,8 +68,8 @@ def main():
                               residual_dims=parse_dims(rfs_cfg["residual_dims"]), asymmetric_ac=True)
     isaac = env.unwrapped
     meta = MetaEpisodeManager(isaac, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 1.0),
-                              per_episode_alpha=args_cli.per_episode)
-    rfs.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
+                              per_episode_alpha=args_cli.per_episode, fixed_noise=args_cli.fixed_noise)
+    rfs.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc, teacher_obs=args_cli.teacher_obs)
     meta.set_curriculum(args_cli.curriculum)
     obj = isaac.scene["grasp_object"]
     origins = isaac.scene.env_origins
@@ -80,6 +85,8 @@ def main():
                    alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev))]
     noise_checks = []
     ok_base = [True]
+    eps_snaps = []  # (meta-episode count, eps table) at noise checks (fixed noise)
+    n_meta = 0
     for t in range(steps):
         act = torch.cat([torch.zeros(N, rfs.n_residual_flat, device=dev),
                          torch.randn(N, rfs.n_noise * rfs.policy_horizon, device=dev)], 1)
@@ -93,6 +100,7 @@ def main():
             starts.append(dict(t=t + 1, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
                                alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=term.clone()))
             assert float(obs["policy"]["meta_inner_reset"].min()) == 1.0, "inner_reset flag missing after reset"
+            n_meta += int(bool((meta.inner_idx == 0).all()))
         if t % 50 == 7 and meta.noise.last_clean is not None:
             c, nz, m = meta.noise.last_clean, meta.noise.last_noisy, meta.noise.last_objmask
             a = meta.alpha.view(-1, 1, 1)
@@ -107,6 +115,25 @@ def main():
                   f"meta memory keys {meta_keys}; prev_reward[:3]={obs['policy']['meta_prev_reward'][:3, 0].tolist()}", flush=True)
             if base_dev > 0:
                 ok_base[0] = False
+            if args_cli.fixed_noise:
+                idx = meta.noise.sampler.last_object_index
+                held = meta.noise.eps.gather(1, idx.clamp(min=0).unsqueeze(-1).expand(-1, -1, 3)).permute(0, 2, 1)
+                err = max(((resid[i] - meta.alpha[i] * held[i])[:, m[i]]).abs().max().item() for i in range(N))
+                eps_snaps.append((n_meta, meta.noise.eps.clone()))
+                print(f"  [t={t}] fixed noise: max |residual - alpha * held vertex eps| on cube points = {err:.1e}; "
+                      f"meta-episode #{n_meta}", flush=True)
+                if err > 1e-4:
+                    ok_base[0] = False
+                    print("   FAIL: cube residual is not alpha * held vertex eps")
+            if args_cli.teacher_obs:
+                te, ae = obs["policy"]["teacher_pcd_emb"], obs["policy"]["actor_pcd_emb"]
+                hi, lo = meta.alpha > 0.5, meta.alpha < 0.05
+                d = (te - ae).norm(dim=1) / ae.norm(dim=1)
+                print(f"  [t={t}] teacher_pcd_emb {tuple(te.shape)} finite={bool(torch.isfinite(te).all())}; "
+                      f"|teacher - actor| / |actor|: alpha<0.05 {d[lo].mean().item() if lo.any() else float('nan'):.3f}, "
+                      f"alpha>0.5 {d[hi].mean().item() if hi.any() else float('nan'):.3f}", flush=True)
+                if not bool(torch.isfinite(te).all()):
+                    ok_base[0] = False
 
     print(f"[check] episode length {ep_len} env steps; {len(starts)} episode starts at steps {[s['t'] for s in starts]}")
     ok = True
@@ -149,6 +176,13 @@ def main():
               f"[{rlo:.3f}, {rhi:.3f}]; ~{ncube} cube points")
         if ncm > 0 or rlo < 0.8 or rhi > 1.2:
             ok = False
+    if args_cli.fixed_noise:
+        same = [torch.equal(a[1], b[1]) for a, b in zip(eps_snaps[:-1], eps_snaps[1:]) if a[0] == b[0]]
+        diff = [not torch.equal(a[1], b[1]) for a, b in zip(eps_snaps[:-1], eps_snaps[1:]) if a[0] != b[0]]
+        print(f"  fixed noise: eps table constant within a meta-episode {sum(same)}/{len(same)}, "
+              f"redrawn across meta-episodes {sum(diff)}/{len(diff)}")
+        if not all(same) or not all(diff) or not diff:
+            print("   FAIL: eps not held per meta-episode"); ok = False
     if not ok_base[0]:
         print("   FAIL: the CFM input cloud is not the expected (clean/noisy) one"); ok = False
     print("[check] PASS" if ok else "[check] FAIL", flush=True)

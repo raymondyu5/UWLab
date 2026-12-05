@@ -174,6 +174,18 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
         dist = self._get_action_dist_from_latent(latent_pi)
         return self.value_net(latent_vf).flatten(), dist.log_prob(actions), dist.entropy()
 
+    def mean_values_seq(self, obs: dict, states: tuple, episode_starts: th.Tensor):
+        """Like evaluate_actions_seq, but returns the action mean (T*B, A) and values (T*B,) (for distillation)."""
+        T, B = episode_starts.shape
+        latent_pi, latent_vf, _ = self._latents_seq(obs, states, episode_starts.float(), T, B)
+        return self.action_net(latent_pi), self.value_net(latent_vf).flatten()
+
+    def forward_recurrent_mean(self, obs: dict, states: tuple, episode_starts: th.Tensor):
+        """One step for B envs. Returns the action distribution, values (B,1), new states."""
+        B = episode_starts.shape[0]
+        latent_pi, latent_vf, new_states = self._latents_seq(obs, states, episode_starts.view(1, B).float(), 1, B)
+        return self._get_action_dist_from_latent(latent_pi), self.value_net(latent_vf), new_states
+
     def predict_values_recurrent(self, obs: dict, states: tuple, episode_starts: th.Tensor) -> th.Tensor:
         B = episode_starts.shape[0]
         _, latent_vf, _ = self._latents_seq(obs, states, episode_starts.view(1, B).float(), 1, B)
@@ -200,7 +212,8 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
     # -- warm start ----------------------------------------------------------------
     def load_flat_ppo(self, zip_path: str) -> None:
         """Copy a flat (AsymmetricActorCriticPolicy) RFS PPO checkpoint into this policy (all shapes match). With h_proj
-        zero this policy initially computes exactly the flat policy's outputs."""
+        zero this policy initially computes exactly the flat policy's outputs. A recurrent checkpoint (e.g. a distilled
+        student) is copied whole, h_proj included."""
         with zipfile.ZipFile(zip_path) as z:
             sd = th.load(io.BytesIO(z.read("policy.pth")), map_location=self.device)
         own = self.state_dict()
@@ -216,7 +229,8 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
                     raise ValueError(f"shape mismatch for {k}: ckpt {tuple(v.shape)} vs policy {tuple(tgt.shape)}")
                 loaded.append(k)
         self.load_state_dict(own)
-        self._zero_h_proj()  # ortho_init in ActorCriticPolicy._build does not touch h_proj, but be explicit
+        if "h_proj_actor.weight" not in sd:
+            self._zero_h_proj()  # flat ckpt: ortho_init in ActorCriticPolicy._build does not touch h_proj; be explicit
         skipped = sorted(set(own) - set(loaded))
         print(f"[RecurrentAsymmetricPolicy] warm start from {zip_path}: {len(loaded)} tensors copied; "
               f"not in ckpt (fresh): {skipped}")

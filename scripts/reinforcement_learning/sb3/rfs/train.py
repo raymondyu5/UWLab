@@ -94,7 +94,22 @@ parser.add_argument("--noise_curriculum", type=int, default=0,
                     help="Per-attempt noise ramp within a meta-episode (attempt k of n gets a * (1 - c (n-1-k)/(n-1))), "
                          "c decaying linearly from 1 to 0 over this many rollouts. 0 = off (fixed level).")
 parser.add_argument("--init_from", type=str, default=None,
-                    help="Warm-start the recurrent policy from a flat RFS PPO .zip (LSTM inputs zero-initialized).")
+                    help="Warm-start the recurrent policy from a flat RFS PPO .zip (LSTM inputs zero-initialized), or "
+                         "from a recurrent .zip (e.g. a distilled student; copied whole).")
+parser.add_argument("--fixed_noise", action="store_true", default=False,
+                    help="Hold the cube noise eps fixed per object vertex for the whole meta-episode (not redrawn every "
+                         "step), so the noisy cube is a consistent blob.")
+# Asymmetric distillation (ASTEROID-style warm start; distill.py)
+parser.add_argument("--distill", action="store_true", default=False,
+                    help="Instead of PPO, distill the --init_from flat policy (teacher, clean cloud) into the recurrent "
+                         "student (noisy cloud + memory) with on-policy DAgger. Needs --recurrent --base_clean_pc and a "
+                         "flat --init_from.")
+parser.add_argument("--bc_coef", type=float, default=1.0, help="Distillation loss weight.")
+parser.add_argument("--dagger_beta", type=float, default=0.0,
+                    help="Distillation: probability an env executes the teacher for a whole meta-episode (0 = pure "
+                         "on-policy student rollouts).")
+parser.add_argument("--dagger_beta_rollouts", type=int, default=0,
+                    help="Decay dagger_beta linearly to 0 over this many rollouts (0 = constant).")
 
 # Wandb
 parser.add_argument("--profile_interval", type=int, default=0,
@@ -307,15 +322,20 @@ def main():
     if args_cli.meta_episodes > 0:
         lo, hi = (float(x) for x in (args_cli.cube_noise or "0:0").split(":"))
         meta = MetaEpisodeManager(env.unwrapped, n_episodes=args_cli.meta_episodes, alpha_range=(lo, hi),
-                                  cube_only=True, per_episode_alpha=args_cli.per_episode_noise)
+                                  cube_only=True, per_episode_alpha=args_cli.per_episode_noise,
+                                  fixed_noise=args_cli.fixed_noise)
         # also turns on warmup after auto-resets: every attempt has the same length
-        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
+        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc, teacher_obs=args_cli.distill)
         if args_cli.noise_curriculum > 0:
             meta.set_curriculum(1.0)  # MetaTrainLogCallback decays it
         print(f"[INFO] Meta-episodes: {args_cli.meta_episodes} episodes, object pose pinned, "
               f"object point-cloud noise a ~ U[{lo}, {hi}], warmup after every reset, "
               f"noise curriculum over {args_cli.noise_curriculum} rollouts, per-episode noise "
-              f"{args_cli.per_episode_noise}, base policy sees {'clean' if args_cli.base_clean_pc else 'noisy'} cloud")
+              f"{args_cli.per_episode_noise}, base policy sees {'clean' if args_cli.base_clean_pc else 'noisy'} cloud, "
+              f"noise eps {'fixed per meta-episode' if args_cli.fixed_noise else 'redrawn every step'}")
+    if args_cli.distill:
+        assert args_cli.recurrent and args_cli.base_clean_pc and args_cli.init_from, \
+            "--distill needs --recurrent, --base_clean_pc and --init_from <flat teacher zip>"
     if args_cli.recurrent:
         assert args_cli.asymmetric_ac and meta is not None and use_gpu_buffer, \
             "--recurrent needs --asymmetric_ac, --meta_episodes and gpu_buffer"
@@ -392,18 +412,28 @@ def main():
         if ppo_cfg.get("memory_adam_eps") is not None:
             agent_kwargs["policy_kwargs"]["memory_adam_eps"] = float(ppo_cfg["memory_adam_eps"])
         dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_kwargs)
-        agent = RecurrentRFSPPO(
+        algo_cls, algo_kw = RecurrentRFSPPO, {"critic_warmup": int(ppo_cfg.get("critic_warmup", 0))}
+        if args_cli.distill:
+            from distill import RecurrentDistill
+            algo_cls, algo_kw = RecurrentDistill, {"bc_coef": args_cli.bc_coef, "dagger_beta": args_cli.dagger_beta,
+                                                   "dagger_beta_rollouts": args_cli.dagger_beta_rollouts}
+        agent = algo_cls(
             RecurrentAsymmetricPolicy,
             sb3_env,
             **agent_kwargs,
             rollout_buffer_class=GpuRecurrentRolloutBuffer,
             rollout_buffer_kwargs={"seq_len": int(ppo_cfg.get("seq_len", 50)), "lstm_hidden": lstm_hidden},
-            critic_warmup=int(ppo_cfg.get("critic_warmup", 0)),
+            **algo_kw,
         )
         if args_cli.checkpoint is not None:
-            agent = RecurrentRFSPPO.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)
+            agent = algo_cls.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)
         elif args_cli.init_from is not None:
             agent.policy.load_flat_ppo(args_cli.init_from)
+        if args_cli.distill:
+            assert args_cli.checkpoint is None, "resuming a distillation run is not supported (teacher not saved)"
+            agent.set_teacher_from_student()
+            print(f"[INFO] Distillation: teacher = {args_cli.init_from} on the clean cloud, bc_coef {args_cli.bc_coef}, "
+                  f"dagger beta {args_cli.dagger_beta} over {args_cli.dagger_beta_rollouts} rollouts")
     else:
         policy_cls = AsymmetricActorCriticPolicy if args_cli.asymmetric_ac else "MultiInputPolicy"
         agent = RegularizedPPO(
