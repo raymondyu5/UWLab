@@ -169,3 +169,15 @@ Averaged over rollouts 30–50 (training rollouts, α ~ U[0,1], fixed per-meta-e
 - First policy with a real memory effect: attempt 3 beats attempt 1 by about 0.19 at every noise level, and is about 8 steps faster to first success (56.7 vs 64.4).
 - But the student is fully noise-invariant: success is flat in α, so it ignores the cloud even at α=0 (0.27 vs flat 0.69). Its cube information comes from the clean base and from memory of earlier attempts.
 - Next: PPO fine-tune from the distilled ckpt (`RecurrentCube_ppo_from_distill_s0_local_1205_0315`, no curriculum, fixed noise, 300 rollouts). Tillicum ckpt eval: job 569241.
+
+### Tillicum distilled ckpt eval and PPO fine-tune to rollout 50 (2026-12-05)
+- Metacube eval of the Tillicum distilled ckpt 150 (β 0.5→0, s1), logs/eval/recurrent_cube/compare_distill_seeds/: mean att1 0.22, att3 0.38, att3−att1 +0.16 (positive at every level, weakest at α ≥ 0.75). The memory effect replicates across seeds; this seed is weaker overall than local s0 (0.32/0.51).
+- PPO fine-tune from local distilled ckpt (`RecurrentCube_ppo_from_distill_s0_local_1205_0315`), training success over rollouts 31–50:
+
+| attempt | α 0–.05 | .05–.1 | .1–.2 | .2–.5 | .5–1 |
+|---|---|---|---|---|---|
+| 1 | 0.60 | 0.62 | 0.62 | 0.53 | 0.46 |
+| 2 | 0.66 | 0.69 | 0.69 | 0.64 | 0.61 |
+| 3 | 0.66 | 0.68 | 0.68 | 0.63 | 0.61 |
+
+  Steps to first success: att1 57–66, att3 51–54. Attempt 1 is recovering fast (0.28 → 0.60 at low α); the gap from attempt 1 to attempt 3 is shrinking at low α (+0.06) but holds at high α (+0.15). Metacube eval of ckpt 50: Tillicum job 569535.
