@@ -18,6 +18,7 @@ nvidia-smi --query-gpu=name --format=csv
 RFS=${RFS:?set RFS to a comma list of PPO zips}
 OUT=${OUT:-logs/eval/recurrent_cube/eval}
 NUM_ENVS=${NUM_ENVS:-300}
+# EXTRA: extra eval flags, e.g. --base_clean_pc (v8 clean-base runs)
 bash scripts/cluster/tillicum/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/eval/eval_rfs_robustness.py \
   --eval_cfg configs/eval/cube_grasp_rfs_joint_abs.yaml --rfs_cfg configs/rl/arm_rfs_joint_recurrent_cfg.yaml \
-  --policies $RFS --conditions metacube --num_envs $NUM_ENVS --num_trials 4 --record_pc 10 --output_dir $OUT --headless"
+  --policies $RFS --conditions metacube --num_envs $NUM_ENVS --num_trials 4 --record_pc 10 --output_dir $OUT --headless ${EXTRA:-}"
