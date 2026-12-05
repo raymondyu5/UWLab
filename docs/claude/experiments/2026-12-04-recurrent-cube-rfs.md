@@ -107,6 +107,18 @@ points. Goal metric: steps to first success per attempt (`meta/first_success_ste
 - Metacube evals (c = 0, equal-length attempts) submitted on Tillicum MIG: v8@150 with `--base_clean_pc` (job 568337,
   `logs/eval/recurrent_cube/v8_150`), flat ckpt 150 re-run with equal lengths (job 568338, `.../flat_150_eqlen`).
 
+## Eval: v8 @ 150 (clean base) vs flat ckpt 150, equal-length attempts (Tillicum MIG jobs 568337/568338)
+metacube, c = 0, 300 envs x 4 trials, 120 meta-episodes per level, every attempt 123 recorded steps. Pose pinned
+(attempt 1 vs 3 start xy: median 0.13 cm, 9/1200 > 1 cm). `scripts/eval/compare_metacube.py` ->
+`logs/eval/recurrent_cube/compare_v8_flat/` (traces in `v8_150/`, `flat_150_eqlen/`).
+- Success, attempt 1, a = 0/0.05/0.1/0.2/0.3/0.5: v8 0.81/0.88/0.79/0.54/0.30/0.07, flat 0.71/0.60/0.18/0.04/0.03/0.
+  Mean over levels 0.517 vs 0.268. v8 is also better at a = 0 (0.81-0.86 vs 0.71-0.72).
+- Across attempts, paired success change att3 - att1: about 0 for both (v8 -0.002, flat -0.002 mean over levels).
+- Steps to first success, paired on meta-episodes that succeeded on both attempts 1 and 3 (att3 - att1):
+  a <= 0.1: within +-5 steps, noise. a = 0.2: -5.6 +- 4.5 (n=48); a = 0.3: -21.9 +- 10.4 (n=13); pooled a >= 0.1:
+  -3.8 +- 2.2 (n=153). Attempt 2 shows no gain (a = 0.3: -1.1 +- 9.0). A weak hint of faster attempt 3 at high noise,
+  not significant yet. Flat has too few successes at a >= 0.1 to compare (n=10).
+
 ## Next
 - If memory stays unused: higher LR for the actor's LSTM + h_proj (e.g. 10x), small random h_proj init, or a sanity
   baseline with an explicit temporal average of cube points (tests whether memory helps here at all; noise is redrawn
