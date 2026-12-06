@@ -11,7 +11,7 @@ meta-episode and checks:
   - the noise changes only cube points, with residual std = alpha;
   - with --fixed_noise: the residual on each cube point equals alpha * its vertex's held eps, the eps table is constant
     within a meta-episode and redrawn at the next one;
-  - with --teacher_obs (needs --base_clean_pc): the obs has a finite teacher_pcd_emb.
+  - with --teacher_obs: the obs has a finite teacher_pcd_emb (clean cloud, with either base cloud).
 
   ./uwlab.sh -p scripts/eval/check_meta_episodes.py --num_envs 16 --headless
 """

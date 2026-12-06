@@ -102,8 +102,8 @@ parser.add_argument("--fixed_noise", action="store_true", default=False,
 # Asymmetric distillation (ASTEROID-style warm start; distill.py)
 parser.add_argument("--distill", action="store_true", default=False,
                     help="Instead of PPO, distill the --init_from flat policy (teacher, clean cloud) into the recurrent "
-                         "student (noisy cloud + memory) with on-policy DAgger. Needs --recurrent --base_clean_pc and a "
-                         "flat --init_from.")
+                         "student (noisy cloud + memory) with on-policy DAgger. Needs --recurrent and a flat --init_from. "
+                         "With --base_clean_pc the base sees the clean cloud, otherwise the noisy one.")
 parser.add_argument("--bc_coef", type=float, default=1.0, help="Distillation loss weight.")
 parser.add_argument("--dagger_beta", type=float, default=0.0,
                     help="Distillation: probability an env executes the teacher for a whole meta-episode (0 = pure "
@@ -334,8 +334,7 @@ def main():
               f"{args_cli.per_episode_noise}, base policy sees {'clean' if args_cli.base_clean_pc else 'noisy'} cloud, "
               f"noise eps {'fixed per meta-episode' if args_cli.fixed_noise else 'redrawn every step'}")
     if args_cli.distill:
-        assert args_cli.recurrent and args_cli.base_clean_pc and args_cli.init_from, \
-            "--distill needs --recurrent, --base_clean_pc and --init_from <flat teacher zip>"
+        assert args_cli.recurrent and args_cli.init_from, "--distill needs --recurrent and --init_from <flat teacher zip>"
     if args_cli.recurrent:
         assert args_cli.asymmetric_ac and meta is not None and use_gpu_buffer, \
             "--recurrent needs --asymmetric_ac, --meta_episodes and gpu_buffer"

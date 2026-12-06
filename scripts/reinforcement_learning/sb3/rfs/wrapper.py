@@ -159,7 +159,8 @@ class RFSWrapper:
         # pcd embedding is computed from the noisy cloud (meta.noise.last_noisy).
         self.base_clean_pc = False
         # Distillation (attach_meta(teacher_obs=True)): obs key teacher_pcd_emb = embedding of the clean cloud, computed
-        # as the flat policy's actor_pcd_emb would be (the CFM's pcd_feat, which is the clean cloud in clean-base mode).
+        # as the flat policy's actor_pcd_emb would be (the CFM's pcd_feat in clean-base mode; in noisy-base mode the
+        # CFM saw the noisy cloud, so it is recomputed from meta.noise.last_clean).
         self.teacher_obs = False
         self._teacher_pcd_embedding = None
         self._last_step_reward: torch.Tensor | None = None  # reward of the last step (meta_prev_reward obs)
@@ -299,9 +300,9 @@ class RFSWrapper:
           action (0 right after a reset); meta_prev_reward (1): reward of the last step (0 after reset()).
         base_clean_pc: the CFM base policy sees the clean cloud, the actor's pcd embedding the noisy one.
         teacher_obs: also add teacher_pcd_emb (clean-cloud embedding, for distilling from a flat policy that sees the
-        clean cloud; needs base_clean_pc).
+        clean cloud). Works with either base cloud: with a noisy base the teacher's (residual, steering) labels are
+        what the teacher would output on the clean cloud, executed through a base that sees the noisy cloud.
         Call before building the SB3 vec env (it reads the obs space at construction)."""
-        assert not teacher_obs or base_clean_pc, "teacher_obs needs base_clean_pc"
         self.meta = meta
         self.warmup_on_auto_reset = True
         self.base_clean_pc = bool(base_clean_pc)
@@ -519,12 +520,16 @@ class RFSWrapper:
 
     def _compute_pcd_embedding(self, noisy: bool = True) -> torch.Tensor:
         """Encode the current frame's PCD from self.last_obs without touching formatter state.
-        In clean-base mode the actor embeds the noisy cloud (meta.noise.last_noisy) instead, unless noisy=False."""
+        In clean-base mode the actor embeds the noisy cloud (meta.noise.last_noisy) instead, unless noisy=False.
+        In noisy-base mode (meta attached, base_clean_pc False) noisy=False embeds the clean cloud (meta.noise.last_clean)."""
         policy_obs = self.last_obs["policy"]
         for key in self.policy.obs_encoder.pcd_keys:
             pcd = policy_obs[key].float()  # (B, 3, N)
             if noisy and self.base_clean_pc and key == "seg_pc" and self.meta.noise.last_noisy is not None:
                 pcd = self.meta.noise.last_noisy.float()
+            elif (not noisy and not self.base_clean_pc and self.meta is not None and key == "seg_pc"
+                  and self.meta.noise.last_clean is not None):
+                pcd = self.meta.noise.last_clean.float()
             N = pcd.shape[-1]
             if N > self.formatter.downsample_points:
                 perm = torch.randperm(N, device=self.device)[:self.formatter.downsample_points]
@@ -882,7 +887,8 @@ class RFSWrapper:
                 e_pcd_emb_start = self._evt()
             self.last_pcd_embedding = cfm_result["pcd_feat"].detach()
             # teacher: what the flat policy's actor_pcd_emb would be (None after a warmup: recomputed from the clean cloud)
-            self._teacher_pcd_embedding = None if warmed else self.last_pcd_embedding
+            # (also None in noisy-base mode: the CFM's pcd_feat is the noisy cloud's)
+            self._teacher_pcd_embedding = None if (warmed or not self.base_clean_pc) else self.last_pcd_embedding
             if warmed or self.base_clean_pc:  # post-warmup cloud / actor sees the noisy cloud (CFM saw the clean one)
                 self.last_pcd_embedding = self._compute_pcd_embedding()
             if profiling:

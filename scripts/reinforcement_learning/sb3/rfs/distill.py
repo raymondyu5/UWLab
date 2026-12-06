@@ -4,8 +4,9 @@ Asymmetric on-policy distillation (DAgger) for the recurrent RFS policy on meta-
 Student: RecurrentAsymmetricPolicy. Its actor sees the noisy cube point cloud (actor_pcd_emb) and carries LSTM memory
 across the attempts of a meta-episode. Teacher: a flat RFS PPO policy (e.g. cube ckpt 150) evaluated at the same states
 on the clean cloud (obs key teacher_pcd_emb from RFSWrapper.attach_meta(teacher_obs=True); the rest of its obs, including
-the joint/action history, is the student's own). The base CFM sees the clean cloud (base_clean_pc), so the teacher's
-(residual, steering noise) labels decode to the teacher's executed action exactly.
+the joint/action history, is the student's own). With base_clean_pc the base CFM sees the clean cloud, so the teacher's
+(residual, steering noise) labels decode to the teacher's executed action exactly. Without it (noisy-base ablation) the
+base sees the noisy cloud: the labels are still the teacher's clean-cloud outputs, but decode through the noisy base.
 
 Rollouts: the student acts (sampled from its Gaussian, log_std frozen at the teacher's). With ``dagger_beta`` > 0 an env
 executes the teacher's sampled action instead for a whole meta-episode with probability beta, decaying linearly to 0 over
