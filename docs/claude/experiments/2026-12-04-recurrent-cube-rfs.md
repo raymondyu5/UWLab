@@ -192,3 +192,22 @@ Averaged over rollouts 30–50 (training rollouts, α ~ U[0,1], fixed per-meta-e
 | flat 150 | 0.32 | 0.30 | 0.73 | 0.12 | 0 | −0.01 | — |
 
   With more PPO, attempt-1 success rises to about the flat policy's level at α ≤ 0.05 and stays far above it at higher noise. The success gain from memory fades to within noise, but later attempts stay about 6 steps faster to first success (unpaired, successful episodes only).
+
+### Memory ablations: why steps to first success drop on later attempts (2026-12-06)
+Paired over the same meta-episode (distill + PPO, local s0, metacube eval, 1200 meta-episodes, `--base_clean_pc --fixed_noise`). New eval flag `--memory_ablation` changes only what is carried into attempts 2-3: `reset` (zero LSTM state), `shuffle` (LSTM state of another meta-episode at the same noise level, different cube pose), `onehot1` (keep memory, feed the attempt-1 one-hot). Runs on klone L40 (`scripts/cluster/eval_recurrent_meta.sbatch`), dirs logs/eval/recurrent_cube/memabl_{reset,shuffle,onehot1}; ckpt 300 baseline logs/eval/recurrent_cube/ppo_distill_300.
+
+ckpt 300, attempt 2 − attempt 1 (all noise levels; steps over meta-episodes where both succeeded):
+
+| carried into attempt 2 | att1 → att2 success | Δ steps to first success | Δ first touch |
+|---|---|---|---|
+| full memory | 0.75 → 0.82 | −7.2 ± 0.8 | −5.6 |
+| memory, told "attempt 1" | 0.77 → 0.83 | −6.1 ± 0.9 | −4.4 |
+| memory reset | 0.76 → 0.71 | +2.1 ± 1.0 | +2.6 |
+| another meta-episode's memory | 0.76 → 0.28 | +14.3 ± 1.9 | +8.6 |
+
+At α ≥ 0.5: full memory 0.66 → 0.79 success and −10.8 steps; reset 0.69 → 0.59; shuffle 0.69 → 0.23. ckpt 150 shows the same pattern (shuffle 0.64 → 0.23, reset +1.6 steps, onehot1 −4.4).
+- The speedup comes from the content of the memory, not the attempt counter: resetting it removes the gain, and the attempt-1 one-hot keeps most of it.
+- The memory is specific to the meta-episode: another meta-episode's memory (same noise, other cube pose) collapses success to about 0.25 even at α ≤ 0.05, where the student's cloud and the base's clean cloud both show the true cube. The policy trusts its memory of where things were over the current cloud.
+- Memory inputs are proprio, last action and reward only, so what it carries is where the hand went or touched and whether it was rewarded, which (with the cube pinned) locates the cube.
+- ckpt 300 regains a success gain from memory at high noise (0.66 → 0.79/0.82 on attempts 2/3; touch 0.84 → 0.92, success given touch 0.78 → 0.89, first touch 43 → 34 steps). The ckpt 150 picture of a fading gain did not last.
+- Plots: memory_ablation_ckpt{300,150}.png, attempt_mechanism_ckpt300.png, attempts12_final_{success,steps}.png in logs/eval/recurrent_cube/.
