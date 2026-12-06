@@ -54,6 +54,9 @@ parser.add_argument("--num_trials", type=int, default=2)
 parser.add_argument("--seed", type=int, default=1)
 parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
+parser.add_argument("--video_envs", type=int, default=4,
+                    help="with UWLAB_RENDER_BACKEND=warp: number of envs (0..K-1) rendered side by side, 4 per row; "
+                         "also writes <video>.json with the attempt and success of every frame")
 parser.add_argument("--pc_noise_levels", type=str, default="0,0.005,0.01,0.02,0.03,0.05,0.075,0.1,0.2,0.5,1.0",
                     help="alphas for the 'pcnoise' condition; env i gets levels[i %% L] (balanced, one level per episode)")
 parser.add_argument("--base_clean_pc", action="store_true", default=False,
@@ -72,7 +75,8 @@ add_speed_args(parser)
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 args_cli.headless = True
-if args_cli.video:
+WARP_VIDEO = args_cli.video and os.environ.get("UWLAB_RENDER_BACKEND", "").strip().lower() == "warp"
+if args_cli.video and not WARP_VIDEO:
     args_cli.enable_cameras = True
 
 app_launcher = AppLauncher(args_cli)
@@ -315,6 +319,10 @@ def contact_any(isaac_env):
     return (torch.stack(forces, 1) > CONTACT_N).any(1)
 
 
+_VIEWPORTS = []
+_FRAME_SUCC = []
+
+
 def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, reset=True, obs_np=None):
     """One synchronized episode in all envs; returns (per-step traces (T, N) for robustness_metrics, last obs).
     pc_out: dict to fill with per-step point clouds / poses of envs 0..K-1 (K = args_cli.record_pc).
@@ -376,7 +384,13 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, res
         action, _ = model.predict(obs_np, deterministic=False)
         obs_dict, _, term, trunc, _ = rfs_env.step(torch.as_tensor(action, dtype=torch.float32, device=dev))
         obs_np = _sb3_process_obs(obs_dict)
-        if frames_out is not None:
+        if frames_out is not None and _VIEWPORTS:
+            imgs = [v.render() for v in _VIEWPORTS]
+            imgs += [np.zeros_like(imgs[0])] * ((-len(imgs)) % 4 if len(imgs) > 4 else 0)
+            rows = [np.concatenate(imgs[i:i + 4], 1) for i in range(0, len(imgs), 4)]
+            frames_out.append(np.concatenate(rows, 0))
+            _FRAME_SUCC.append(m["is_success"][: len(_VIEWPORTS)].float().cpu().numpy().tolist())
+        elif frames_out is not None:
             rgb = scene["fixed_camera"].data.output["rgb"][:4, ..., :3].cpu().numpy()  # envs 0-3 -> 2x2 grid
             if len(rgb) == 4:
                 rgb = np.concatenate([np.concatenate(rgb[:2], 1), np.concatenate(rgb[2:], 1)], 0)
@@ -401,9 +415,9 @@ def main():
     task_id = eval_cfg["task_id"]
 
     # RL mode strips the scene cameras; for video keep the per-env fixed camera (eval mode, RGB only)
-    run_mode = EVAL_MODE if args_cli.video else RL_MODE
+    run_mode = EVAL_MODE if (args_cli.video and not WARP_VIDEO) else RL_MODE
     env_cfg = parse_franka_leap_env_cfg(task_id, run_mode=run_mode, device=device, num_envs=args_cli.num_envs)
-    if args_cli.video:
+    if args_cli.video and not WARP_VIDEO:
         env_cfg.scene.train_camera = None
         if hasattr(env_cfg.events, "reset_camera"):
             env_cfg.events.reset_camera = None
@@ -432,6 +446,11 @@ def main():
         noise_dims=parse_dims(rfs_cfg["noise_dims"]), residual_dims=parse_dims(rfs_cfg.get("residual_dims") or ""),
         asymmetric_ac=asym)
     isaac_env = rfs_env.env.unwrapped
+    global _VIEWPORTS
+    if WARP_VIDEO:  # Warp ray-traced views of envs 0..K-1 (no RTX needed, e.g. H200)
+        from uwlab.render.warp_viewport import WarpViewport, WarpViewportCfg
+        _VIEWPORTS = [WarpViewport(isaac_env, WarpViewportCfg(env_index=i, width=320, height=240))
+                      for i in range(min(args_cli.video_envs, args_cli.num_envs))]
     meta = None
     if use_meta:
         meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True,
@@ -477,7 +496,10 @@ def main():
                 frames = [] if (args_cli.video and trial == 0) else None
                 pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind in ("pcnoise", "cubenoise", "metacube")) else None
                 obs_np, att_start = None, []
+                frame_att, _FRAME_SUCC[:] = [], []
                 for att in range(n_att):
+                    if frames is not None:
+                        frame_att.append(len(frames))
                     att_start.append(len(pc_rec["succ"]) if pc_rec else 0)
                     tr_a, obs_np = run_trial(rfs_env, isaac_env, model, pert, frames, pc_rec, reset=att == 0, obs_np=obs_np)
                     traces_att[att].append(tr_a)
@@ -493,6 +515,10 @@ def main():
                     os.makedirs(vdir, exist_ok=True)
                     fps = 1.0 / (isaac_env.cfg.sim.dt * isaac_env.cfg.decimation)
                     imageio.mimsave(os.path.join(vdir, f"{tag}__{cond}.mp4"), frames, fps=fps)
+                    if _VIEWPORTS:
+                        with open(os.path.join(vdir, f"{tag}__{cond}.json"), "w") as f:
+                            json.dump({"attempt_start_frame": frame_att, "succ": _FRAME_SUCC, "fps": fps,
+                                       "alpha": pert.pc_alpha[: len(_VIEWPORTS)].cpu().numpy().tolist()}, f)
             for att, traces in enumerate(traces_att):
               cname = f"{cond}_att{att + 1}" if n_att > 1 else cond
               T = min(x["succ"].shape[0] for x in traces)
