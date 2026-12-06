@@ -54,6 +54,10 @@ parser.add_argument("--num_trials", type=int, default=2)
 parser.add_argument("--seed", type=int, default=1)
 parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
+parser.add_argument("--memory_ablation", type=str, default="none", choices=["none", "reset", "shuffle", "onehot1"],
+                    help="recurrent policies, metacube: what the policy carries into attempts 2+. reset: zero LSTM "
+                         "state; shuffle: LSTM state of the env len(meta_levels) away (same noise level, different "
+                         "cube pose); onehot1: keep memory but feed the attempt-1 one-hot. Tag gets __mem<mode>.")
 parser.add_argument("--video_envs", type=int, default=4,
                     help="with UWLAB_RENDER_BACKEND=warp: number of envs (0..K-1) rendered side by side, 4 per row; "
                          "also writes <video>.json with the attempt and success of every frame")
@@ -258,14 +262,28 @@ class FlatModel:
 class RecurrentModel:
     """RecurrentRFSPPO model: carries the LSTM state; begin_meta() starts a new meta-episode (state reset)."""
 
-    def __init__(self, model):
+    def __init__(self, model, ablation="none", shuffle_shift=1):
         self.policy = model.policy
         self.state, self.start = None, True
+        self.ablation, self.shift, self.att = ablation, shuffle_shift, 0
 
     def begin_meta(self):
-        self.state, self.start = None, True
+        self.state, self.start, self.att = None, True, 0
+
+    def begin_attempt(self, att):
+        """Called before attempt att (0-based) > 0 of a meta-episode: apply the memory ablation."""
+        self.att = att
+        if self.ablation == "reset":
+            self.state, self.start = None, True
+        elif self.ablation == "shuffle" and self.state is not None:
+            self.state = tuple(torch.roll(x, self.shift, dims=1) for x in self.state)
 
     def predict(self, obs, deterministic=False):
+        if self.ablation == "onehot1" and self.att > 0:
+            obs = dict(obs)
+            oh = np.zeros_like(obs["meta_ep_onehot"])
+            oh[:, 0] = 1
+            obs["meta_ep_onehot"] = oh
         n = next(iter(obs.values())).shape[0]
         es = np.full(n, 1.0 if self.start else 0.0, dtype=np.float32)
         act, self.state = self.policy.predict(obs, self.state, es, deterministic=deterministic)
@@ -472,8 +490,11 @@ def main():
         elif recurrent[pol]:
             from recurrent_ppo import RecurrentRFSPPO
             model = RecurrentModel(RecurrentRFSPPO.load(pol, env=sb3_env, print_system_info=False,
-                                                        custom_objects=portable_custom_objects(pol, sb3_env)))
+                                                        custom_objects=portable_custom_objects(pol, sb3_env)),
+                                   ablation=args_cli.memory_ablation, shuffle_shift=len(pert.meta_levels))
             tag = os.path.basename(os.path.dirname(pol)) + "__" + os.path.splitext(os.path.basename(pol))[0]
+            if args_cli.memory_ablation != "none":
+                tag += f"__mem{args_cli.memory_ablation}"
         else:
             # with meta-episodes the env obs has extra meta_* keys, so skip SB3's space check and filter keys instead
             co = portable_custom_objects(pol, None if meta is not None else sb3_env)
@@ -500,6 +521,8 @@ def main():
                 for att in range(n_att):
                     if frames is not None:
                         frame_att.append(len(frames))
+                    if att > 0 and hasattr(model, "begin_attempt"):
+                        model.begin_attempt(att)
                     att_start.append(len(pc_rec["succ"]) if pc_rec else 0)
                     tr_a, obs_np = run_trial(rfs_env, isaac_env, model, pert, frames, pc_rec, reset=att == 0, obs_np=obs_np)
                     traces_att[att].append(tr_a)
