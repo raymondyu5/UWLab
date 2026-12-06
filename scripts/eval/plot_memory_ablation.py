@@ -16,10 +16,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-MODES = [("none", "full memory"), ("onehot1", "memory, but told\n'attempt 1'"), ("reset", "memory reset"),
+MODES = [("none", "full memory"), ("reset", "memory reset"),
          ("shuffle", "memory of another\nmeta-episode")]
-GROUPS = [("a ≤ 0.05", lambda a: a <= 0.05, "#9db8e0"), ("a 0.075-0.3", lambda a: (a >= 0.075) & (a <= 0.3), "#4472b4"),
-          ("a ≥ 0.5", lambda a: a >= 0.5, "#0b2f63")]
+GROUPS = [("a ≤ 0.05", lambda a: a <= 0.05, 0.35), ("a 0.075-0.3", lambda a: (a >= 0.075) & (a <= 0.3), 0.7),
+          ("a ≥ 0.5", lambda a: a >= 0.5, 1.0)]
+PANEL_COLORS = ("#124690", "#B84A0A")  # success panel blue, steps panel orange; noise groups light -> dark shades
+
+
+def shade(hex_color, f):
+    c = np.array([int(hex_color[i:i + 2], 16) for i in (1, 3, 5)]) / 255.0
+    return tuple(1 - f * (1 - c))
 T = 123
 
 
@@ -45,21 +51,21 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.6))
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
     k = a.att - 1
     for mi, (mode, mlabel) in enumerate(MODES):
         d, tag = (a.base, a.tag) if mode == "none" else (os.path.join(a.abl_root, f"memabl_{mode}"),
                                                          f"{a.tag}__mem{mode}")
         F = load(d, tag)
         al = F[0][1]
-        for gi, (gl, gf, col) in enumerate(GROUPS):
+        for gi, (gl, gf, f) in enumerate(GROUPS):
             m = gf(al)
             ds = (F[k][0][m] > 0).astype(float) - (F[0][0][m] > 0)
             both = m & (F[0][0] > 0) & (F[k][0] > 0)
             dt = (F[k][0] - F[0][0])[both]
             x = mi + (gi - 1) * 0.22
-            for ax, v in ((axes[0], ds), (axes[1], dt)):
-                ax.bar(x, v.mean(), width=0.2, color=col, label=gl if mi == 0 else None)
+            for ax, v, pc in ((axes[0], ds, PANEL_COLORS[0]), (axes[1], dt, PANEL_COLORS[1])):
+                ax.bar(x, v.mean(), width=0.2, color=shade(pc, f), label=gl if mi == 0 else None)
                 ax.errorbar(x, v.mean(), yerr=v.std() / np.sqrt(len(v)), color="#333333", capsize=2, lw=1)
     for ax in axes:
         ax.axhline(0, color="#555555", lw=0.8)
@@ -70,6 +76,7 @@ def main():
     axes[1].set_ylabel(f"steps, attempt {a.att} − attempt 1")
     axes[1].set_title("change in steps to first success\n(meta-episodes where both attempts succeeded)", fontsize=11)
     axes[0].legend(frameon=False, fontsize=9, title="cube noise", loc="lower left")
+    axes[1].legend(frameon=False, fontsize=9, title="cube noise", loc="upper left")
     fig.suptitle(a.title, fontsize=12)
     fig.tight_layout()
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
