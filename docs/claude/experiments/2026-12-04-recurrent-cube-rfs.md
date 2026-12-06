@@ -211,3 +211,9 @@ At α ≥ 0.5: full memory 0.66 → 0.79 success and −10.8 steps; reset 0.69 �
 - Memory inputs are proprio, last action and reward only, so what it carries is where the hand went or touched and whether it was rewarded, which (with the cube pinned) locates the cube.
 - ckpt 300 regains a success gain from memory at high noise (0.66 → 0.79/0.82 on attempts 2/3; touch 0.84 → 0.92, success given touch 0.78 → 0.89, first touch 43 → 34 steps). The ckpt 150 picture of a fading gain did not last.
 - Plots: memory_ablation_ckpt{300,150}.png, attempt_mechanism_ckpt300.png, attempts12_final_{success,steps}.png in logs/eval/recurrent_cube/.
+
+### Noisy-base ablation: distill + PPO without `--base_clean_pc` (2026-12-06)
+Question: is the clean base (which leaks the cube location even at α = 1) what makes distill + PPO work? Same two-stage recipe and settings as `RecurrentCube_distill_beta0_s0_local_1204_2313` → `RecurrentCube_ppo_from_distill_s0_local_1205_0315` (seed 0, 4096 envs, v8 cfg, fixed noise, α ~ U[0,1], 150 distill + 300 PPO rollouts, local 5090), except the CFM base sees the same noisy cube cloud as the steering/residual actor. The teacher (flat ckpt 150) still sees the clean cloud; its labels now decode through a noisy base, so they no longer reproduce its executed action exactly.
+- Code: teacher_pcd_emb is computed from `meta.noise.last_clean` when the base is noisy (commit 1798e77). Launcher: `scripts/local/noisybase_distill_ppo.sh`; runs `RecurrentCube_noisybase_distill_beta0_s0_local_*` and `RecurrentCube_noisybase_ppo_from_distill_s0_local_*`.
+- Env check (`check_meta_episodes.py --fixed_noise --teacher_obs --curriculum 0`, logs/checks/check_noisybase_teacher.log): PASS; base cloud = noisy (max dev 0); |teacher − actor emb| / |actor| ≈ 0.03–0.14 at α < 0.05, 0.7 at α > 0.5.
+- Eval plan: metacube without `--base_clean_pc`, against flat ckpt 150 with a noisy base (its original collapse setting).
