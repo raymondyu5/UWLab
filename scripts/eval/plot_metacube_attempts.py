@@ -3,6 +3,7 @@ for selected attempts of several policies. Error bars: 1 standard error (binomia
 episodes for steps). Attempt 1 dashed, later attempts solid (darker).
 
 Usage: plot_metacube_attempts.py --policy <eval dir>:<trace tag>:<label>:<hex color> ... [--attempts 1,2] --out <png>
+Writes two figures: <out>_success.png (one panel) and <out>_steps.png (one subplot per policy, shared y).
 """
 
 import argparse
@@ -31,11 +32,9 @@ def main():
     atts = [int(x) for x in a.attempts.split(",")]
 
     P = len(a.policy)
-    fig = plt.figure(figsize=(5.2 + 3.6 * P, 4.8))
-    gs = fig.add_gridspec(1, 2 + P, width_ratios=[1.45, 0.22] + [1] * P, wspace=0.08)  # col 1: spacer
-    ax_s = fig.add_subplot(gs[0])
-    ax_t = [fig.add_subplot(gs[2])]
-    ax_t += [fig.add_subplot(gs[i + 2], sharey=ax_t[0]) for i in range(1, P)]
+    fig_s, ax_s = plt.subplots(figsize=(6.2, 5.0))
+    fig_t, ax_t = plt.subplots(1, P, figsize=(3.9 * P, 4.6), sharey=True)
+    ax_t = list(np.atleast_1d(ax_t))
     for pi, spec in enumerate(a.policy):
         d, tag, label, color = spec.split(":")
         for att in atts:
@@ -58,6 +57,7 @@ def main():
             kw = dict(color=c, lw=2, marker="o", ms=4, capsize=2, ls="--" if att == 1 else "-",
                       label=f"{label}, attempt {att}")
             ax_s.errorbar(x, ys, yerr=es, **kw)
+            kw["label"] = f"attempt {att}"
             ax_t[pi].errorbar(x, yt, yerr=et, **kw)
         ax_t[pi].set_title(f"{label}\nsteps to first success", fontsize=10)
     for ax in [ax_s] + ax_t:
@@ -70,12 +70,16 @@ def main():
     ax_s.set_ylabel("success rate")
     ax_s.set_title("success at any step (full attempt)", fontsize=10)
     ax_t[0].set_ylabel("policy steps (successful episodes)")
-    h, l = ax_s.get_legend_handles_labels()
-    fig.legend(h, l, frameon=False, fontsize=8.5, loc="lower center", ncol=len(a.policy), bbox_to_anchor=(0.5, 0.0))
-    fig.subplots_adjust(left=0.05, right=0.99, top=0.88, bottom=0.25 + 0.03 * (len(atts) - 2))
+    ax_s.legend(frameon=False, fontsize=8, loc="lower left", ncol=1)
+    fig_s.tight_layout()
+    for ax in ax_t:
+        ax.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=8, loc="upper left")
+    fig_t.tight_layout()
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
-    fig.savefig(a.out, dpi=150)
-    print(a.out)
+    base = a.out[:-4] if a.out.endswith(".png") else a.out
+    for fig, suf in ((fig_s, "success"), (fig_t, "steps")):
+        fig.savefig(f"{base}_{suf}.png", dpi=150)
+        print(f"{base}_{suf}.png")
 
 
 if __name__ == "__main__":
