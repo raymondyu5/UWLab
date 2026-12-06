@@ -32,7 +32,7 @@ def main():
     atts = [int(x) for x in a.attempts.split(",")]
 
     P = len(a.policy)
-    fig_s, ax_s = plt.subplots(figsize=(6.2, 5.0))
+    fig_s, ax_s = plt.subplots(figsize=(7.4, 5.4))
     fig_t, ax_t = plt.subplots(1, P, figsize=(3.9 * P, 4.6), sharey=True)
     ax_t = list(np.atleast_1d(ax_t))
     for pi, spec in enumerate(a.policy):
@@ -70,7 +70,7 @@ def main():
     ax_s.set_ylabel("success rate")
     ax_s.set_title("success at any step (full attempt)", fontsize=10)
     ax_t[0].set_ylabel("policy steps (successful episodes)")
-    ax_s.legend(frameon=False, fontsize=8, loc="lower left", ncol=1)
+    ax_s.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=len(a.policy))
     fig_s.tight_layout()
     for ax in ax_t:
         ax.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=8, loc="upper left")
