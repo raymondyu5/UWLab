@@ -2,7 +2,7 @@
 for selected attempts of several policies. Error bars: 1 standard error (binomial for success; over successful
 episodes for steps). Attempt 1 dashed, later attempts solid (darker).
 
-Usage: plot_metacube_attempts.py --policy <eval dir>:<trace tag>:<label>:<hex color> ... [--attempts 1,2] --out <png>
+Usage: plot_metacube_attempts.py --policy <eval dir>:<trace tag>:<label>:<hex color> ... [--attempts 1,2] [--steps_attempts 1,2,3] --out <png>
 Writes two figures: <out>_success.png (one panel) and <out>_steps.png (one subplot per policy, shared y).
 """
 
@@ -26,10 +26,13 @@ def shade(hex_color, f):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--policy", nargs="+", required=True, help="dir:tag:label:#color")
-    ap.add_argument("--attempts", default="1,2")
+    ap.add_argument("--attempts", default="1,2", help="attempts in the success figure")
+    ap.add_argument("--steps_attempts", default=None, help="attempts in the steps figure (default: --attempts)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     atts = [int(x) for x in a.attempts.split(",")]
+    satts = [int(x) for x in (a.steps_attempts or a.attempts).split(",")]
+    n_shade = max(max(atts), max(satts))
 
     P = len(a.policy)
     fig_s, ax_s = plt.subplots(figsize=(7.4, 5.4))
@@ -37,7 +40,7 @@ def main():
     ax_t = list(np.atleast_1d(ax_t))
     for pi, spec in enumerate(a.policy):
         d, tag, label, color = spec.split(":")
-        for att in atts:
+        for att in sorted(set(atts) | set(satts)):
             tr = dict(np.load(os.path.join(d, f"traces__{tag}__metacube_att{att}.npz")))
             al = tr["pc_alpha"][0]
             levels = np.unique(al)
@@ -53,12 +56,15 @@ def main():
                 yt.append(st.mean() if len(st) >= 5 else np.nan)
                 et.append(st.std() / np.sqrt(len(st)) if len(st) >= 5 else np.nan)
             x = np.arange(len(levels))
-            c = shade(color, 0.55) if att == 1 else color
+            # attempt 1 dashed and lightest; later attempts solid, darker with attempt number
+            c = shade(color, 0.45 + 0.55 * (att - 1) / max(n_shade - 1, 1))
             kw = dict(color=c, lw=2, marker="o", ms=4, capsize=2, ls="--" if att == 1 else "-",
                       label=f"{label}, attempt {att}")
-            ax_s.errorbar(x, ys, yerr=es, **kw)
+            if att in atts:
+                ax_s.errorbar(x, ys, yerr=es, **kw)
             kw["label"] = f"attempt {att}"
-            ax_t[pi].errorbar(x, yt, yerr=et, **kw)
+            if att in satts:
+                ax_t[pi].errorbar(x, yt, yerr=et, **kw)
         ax_t[pi].set_title(f"{label}\nsteps to first success", fontsize=10)
     for ax in [ax_s] + ax_t:
         ax.set_xticks(x, [f"{v:g}" for v in levels], fontsize=7.5, rotation=60)
