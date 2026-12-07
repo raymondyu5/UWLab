@@ -91,6 +91,13 @@ def main():
 
     server = viser.ViserServer(port=a.port)
     server.scene.set_up_direction("+z")
+    server.gui.configure_theme(dark_mode=False)
+    BG = {"white": (255, 255, 255), "light grey": (235, 235, 235), "black": (0, 0, 0)}
+
+    def set_bg(name):
+        server.scene.set_background_image(np.full((8, 8, 3), BG[name], np.uint8), format="png")
+
+    set_bg("white")
     cube_half = 0.5 * np.ptp(R["meshes"]["__cube__"][0][:, 2])
     table_z = float(R["cube_pos"][0, :, 2].mean() - cube_half)
     c0 = R["cube_pos"][0, 0]
@@ -111,6 +118,8 @@ def main():
         only = server.gui.add_dropdown("only env", options=["all"] + [f"env {i} (a={R['alpha'][i]:g})" for i in range(N)],
                                        initial_value="all")
     with server.gui.add_folder("Display"):
+        bg = server.gui.add_dropdown("background", options=list(BG), initial_value="white")
+        bg.on_update(lambda _: set_bg(bg.value))
         opacity = server.gui.add_slider("robot opacity", min=0.05, max=1.0, step=0.05, initial_value=0.35)
         show_tips = server.gui.add_checkbox("fingertip trails", initial_value=True)
         show_cube_tr = server.gui.add_checkbox("cube trails", initial_value=True)
