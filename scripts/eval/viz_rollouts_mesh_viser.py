@@ -5,7 +5,8 @@ level a (light -> dark blue for the robot, light -> dark plum for the cube). Sho
 cube's points get noisier.
 
 GUI: step slider / play, a checkbox per noise level, a single-env filter, robot opacity, fingertip and cube trails
-(whole episode), and the observed (noisy) point cloud of one chosen env.
+(whole episode), and the observed (noisy) point cloud of one chosen env. "Record video" renders the chosen step range
+from the browser's current camera with the current settings, saves an mp4 to --video_dir (default ~/Downloads).
 
 Runs in the viser venv (no Isaac):
   ~/.venvs/viser/bin/python scripts/eval/viz_rollouts_mesh_viser.py --rec logs/eval/base_mesh/base_orig.npz [--port 8080]
@@ -13,6 +14,7 @@ Then open http://localhost:8080. --share prints a public link (relayed via viser
 """
 
 import argparse
+import os
 import time
 
 import numpy as np
@@ -69,6 +71,7 @@ def main():
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--faces", type=int, default=1500, help="max faces per robot body after decimation")
     ap.add_argument("--share", action="store_true")
+    ap.add_argument("--video_dir", default="~/Downloads", help="where Record video saves mp4s")
     a = ap.parse_args()
 
     R = load(a.rec, a.faces)
@@ -112,6 +115,14 @@ def main():
         show_cube_tr = server.gui.add_checkbox("cube trails", initial_value=True)
         pc_env = server.gui.add_dropdown("observed cloud of", options=["none"] + [f"env {i}" for i in range(N)],
                                          initial_value="none")
+    with server.gui.add_folder("Record video"):
+        rec_start = server.gui.add_number("from step", initial_value=0, min=0, max=T - 1, step=1)
+        rec_end = server.gui.add_number("to step", initial_value=T - 1, min=0, max=T - 1, step=1)
+        rec_w = server.gui.add_number("width", initial_value=1280, min=320, max=3840, step=16)
+        rec_h = server.gui.add_number("height", initial_value=720, min=240, max=2160, step=16)
+        rec_fps = server.gui.add_number("video fps", initial_value=10, min=1, max=60, step=1)
+        rec_btn = server.gui.add_button("record (current view + settings)")
+        rec_msg = server.gui.add_markdown("Uses this browser tab's camera; keep the tab open while it records.")
     status = server.gui.add_markdown("")
     server.gui.add_markdown(
         f"**{a.rec}**  \nbase: `{R['diffusion_path'].rstrip('/').split('/')[-1]}`  \n"
@@ -210,6 +221,41 @@ def main():
     if a.share:
         url = server.request_share_url()
         print(f"public share URL: {url}" if url else "share URL request failed", flush=True)
+    @rec_btn.on_click
+    def _(event):
+        client = event.client
+        if client is None:
+            return
+        import imageio
+        t0, t1 = int(rec_start.value), int(rec_end.value)
+        if t1 < t0:
+            t0, t1 = t1, t0
+        was_playing = playing.value
+        playing.value = False
+        rec_btn.disabled = True
+        frames = []
+        try:
+            for t in range(t0, t1 + 1):
+                t_slider.value = t  # draws step t
+                time.sleep(0.05)  # let the scene update reach the client before rendering
+                frames.append(client.get_render(int(rec_h.value), int(rec_w.value), transport_format="png")[..., :3])
+                rec_msg.content = f"recording: step {t} ({t - t0 + 1}/{t1 - t0 + 1})"
+            vdir = os.path.expanduser(a.video_dir)
+            os.makedirs(vdir, exist_ok=True)
+            base = os.path.splitext(os.path.basename(a.rec))[0]
+            sel = only.value.replace(" ", "").replace("(", "_").replace(")", "").replace("=", "") if only.value != "all" \
+                else "a" + "-".join(f"{lv:g}" for li, lv in enumerate(levels) if lvl_boxes[li].value)
+            path = os.path.join(vdir, f"{base}__{sel}__t{t0}-{t1}__{time.strftime('%H%M%S')}.mp4")
+            imageio.mimsave(path, frames, fps=int(rec_fps.value), macro_block_size=1)
+            rec_msg.content = f"saved `{path}` ({len(frames)} frames)"
+            print(f"video -> {path}", flush=True)
+        except Exception as e:
+            rec_msg.content = f"recording failed: {e}"
+            print(f"recording failed: {e}", flush=True)
+        finally:
+            rec_btn.disabled = False
+            playing.value = was_playing
+
     while True:
         if playing.value:
             t_slider.value = (int(t_slider.value) + 1) % T
