@@ -137,6 +137,10 @@ class ZarrDataset(Dataset):
         downsample_points: number of points to sample from each PCD frame
         pcd_noise:   std of Gaussian noise added to xyz
         obs_noise:   dict of obs_key -> noise std for proprio augmentation
+        cube_noise_alpha: optional [lo, hi]. Per sample a ~ U[lo, hi]; the object's points of every frame become
+                     (1 - a) x + a * N(0, I) (the RL point-cloud noise model, cube points only). Needs the
+                     per-point object mask stored under object_mask_key (T, N) bool next to the point cloud.
+        object_mask_key: zarr key of that mask (collect_rfs_demos.py writes seg_pc_objmask)
     """
 
     def __init__(
@@ -160,6 +164,8 @@ class ZarrDataset(Dataset):
         obs_noise: Optional[Dict[str, float]] = None,
         hand_dropout_prob: float = 0.0,
         chunk_relative: bool = False,
+        cube_noise_alpha: Optional[List[float]] = None,
+        object_mask_key: str = "seg_pc_objmask",
     ):
         super().__init__()
 
@@ -187,6 +193,7 @@ class ZarrDataset(Dataset):
         self.obs_noise = obs_noise
         self.hand_dropout_prob = hand_dropout_prob
         self.chunk_relative = chunk_relative
+        self.cube_noise_alpha = None if cube_noise_alpha is None else (float(cube_noise_alpha[0]), float(cube_noise_alpha[1]))
         # total window = history frames + action frames
         self._window_size = n_obs_steps - 1 + horizon
 
@@ -252,6 +259,10 @@ class ZarrDataset(Dataset):
                 # image keys (PCDs): store raw (T, N, 3) — sampler will downsample
                 for key in image_keys:
                     episode[key] = _load_zarr_key(store, key)
+                    if self.cube_noise_alpha is not None:
+                        # object mask rides along as a 4th channel (the sampler only transforms xyz); stripped in __getitem__
+                        m = _load_zarr_key(store, object_mask_key).astype(episode[key].dtype)[..., None]
+                        episode[key] = np.concatenate([episode[key][..., :3], m], axis=-1)
 
                 replay_buffer.add_episode(episode)
             except Exception as e:
@@ -402,7 +413,14 @@ class ZarrDataset(Dataset):
         # add Gaussian noise to pcd xyz
         image_obs = {}
         for key in self.image_keys:
-            pcd = sample[key].astype(np.float32)  # (window_size, 3, N)
+            pcd = sample[key].astype(np.float32)  # (window_size, 3, N) (4 with the cube-noise object mask)
+            if self.cube_noise_alpha is not None:
+                lo, hi = self.cube_noise_alpha
+                a = np.float32(np.random.uniform(lo, hi))
+                obj = pcd[:, 3:4, :] > 0.5
+                xyz = pcd[:, :3, :]
+                noisy = (1 - a) * xyz + a * np.random.randn(*xyz.shape).astype(np.float32)
+                pcd = np.where(obj, noisy, xyz)
             noise = (np.random.rand(*pcd.shape) * 2 - 1) * self.pcd_noise
             pcd[:, :3, :] += noise[:, :3, :]
             # pcd: current frame only (last obs step in the window = index n_obs_steps-1)

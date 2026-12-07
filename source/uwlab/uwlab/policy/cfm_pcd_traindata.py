@@ -52,6 +52,8 @@ def _one_zarr(cfg: DictConfig, data_path: str, seed: int, action_key=None) -> Za
         obs_noise=dict(cfg.dataset.get("obs_noise", {})),
         hand_dropout_prob=cfg.dataset.get("hand_dropout_prob", 0.0),
         chunk_relative=bool(cfg.dataset.get("chunk_relative", False)),
+        cube_noise_alpha=list(cfg.dataset.cube_noise_alpha) if cfg.dataset.get("cube_noise_alpha") else None,
+        object_mask_key=cfg.dataset.get("object_mask_key", "seg_pc_objmask"),
     )
 
 
