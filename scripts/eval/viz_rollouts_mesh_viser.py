@@ -70,7 +70,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rec", required=True)
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--faces", type=int, default=1500, help="max faces per robot body after decimation")
+    ap.add_argument("--faces", type=int, default=6000, help="max faces per robot body after decimation")
     ap.add_argument("--share", action="store_true")
     ap.add_argument("--video_dir", default="~/Downloads", help="where Record video saves mp4s")
     a = ap.parse_args()
@@ -128,8 +128,9 @@ def main():
     with server.gui.add_folder("Record video"):
         rec_start = server.gui.add_number("from step", initial_value=0, min=0, max=T - 1, step=1)
         rec_end = server.gui.add_number("to step", initial_value=T - 1, min=0, max=T - 1, step=1)
-        rec_w = server.gui.add_number("width", initial_value=1280, min=320, max=3840, step=16)
-        rec_h = server.gui.add_number("height", initial_value=720, min=240, max=2160, step=16)
+        rec_w = server.gui.add_number("width", initial_value=1920, min=320, max=3840, step=16)
+        rec_h = server.gui.add_number("height", initial_value=1080, min=240, max=2160, step=16)
+        rec_ss = server.gui.add_dropdown("supersample", options=["1x", "2x"], initial_value="2x")
         rec_fps = server.gui.add_number("video fps", initial_value=10, min=1, max=60, step=1)
         rec_btn = server.gui.add_button("record (current view + settings)")
         rec_msg = server.gui.add_markdown("Uses this browser tab's camera; keep the tab open while it records.")
@@ -242,6 +243,20 @@ def main():
     if a.share:
         url = server.request_share_url()
         print(f"public share URL: {url}" if url else "share URL request failed", flush=True)
+    def grab(client, w, h, ss):
+        """Render w x h (rendered at ss x and downscaled for antialiasing), transparent background composited
+        over the selected background color."""
+        from PIL import Image
+        img = client.get_render(h * ss, w * ss, transport_format="png")
+        if img.shape[-1] == 4:
+            al = img[..., 3:4].astype(np.float32) / 255.0
+            img = (img[..., :3] * al + np.array(BG[bg.value], np.float32) * (1 - al)).astype(np.uint8)
+        else:
+            img = img[..., :3]
+        if ss > 1:
+            img = np.asarray(Image.fromarray(img).resize((w, h), Image.LANCZOS))
+        return img
+
     @rec_btn.on_click
     def _(event):
         client = event.client
@@ -259,7 +274,7 @@ def main():
             for t in range(t0, t1 + 1):
                 t_slider.value = t  # draws step t
                 time.sleep(0.05)  # let the scene update reach the client before rendering
-                frames.append(client.get_render(int(rec_h.value), int(rec_w.value), transport_format="png")[..., :3])
+                frames.append(grab(client, int(rec_w.value), int(rec_h.value), 2 if rec_ss.value == "2x" else 1))
                 rec_msg.content = f"recording: step {t} ({t - t0 + 1}/{t1 - t0 + 1})"
             vdir = os.path.expanduser(a.video_dir)
             os.makedirs(vdir, exist_ok=True)
@@ -267,7 +282,8 @@ def main():
             sel = only.value.replace(" ", "").replace("(", "_").replace(")", "").replace("=", "") if only.value != "all" \
                 else "a" + "-".join(f"{lv:g}" for li, lv in enumerate(levels) if lvl_boxes[li].value)
             path = os.path.join(vdir, f"{base}__{sel}__t{t0}-{t1}__{time.strftime('%H%M%S')}.mp4")
-            imageio.mimsave(path, frames, fps=int(rec_fps.value), macro_block_size=1)
+            imageio.mimsave(path, frames, fps=int(rec_fps.value), macro_block_size=1, codec="libx264", quality=None,
+                            output_params=["-crf", "14", "-preset", "slow", "-pix_fmt", "yuv420p"])
             rec_msg.content = f"saved `{path}` ({len(frames)} frames)"
             print(f"video -> {path}", flush=True)
         except Exception as e:
