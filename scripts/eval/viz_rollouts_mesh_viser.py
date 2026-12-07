@@ -74,7 +74,7 @@ def main():
     T, N, B = R["body_pos"].shape[:3]
     names = [str(x) for x in R["body_names"]]
     levels = [float(x) for x in R["levels"]]
-    lvl_of = np.array([levels.index(float(x)) for x in R["alpha"]])
+    lvl_of = np.abs(R["alpha"][:, None] - np.array(levels)[None]).argmin(1)  # float32 alphas vs float64 levels
     fshade = np.linspace(0.35, 1.0, len(levels)) if len(levels) > 1 else np.array([1.0])
     robot_col = [shade(BLUE, fshade[lvl_of[i]]) for i in range(N)]
     cube_col = [shade(PLUM, fshade[lvl_of[i]]) for i in range(N)]
