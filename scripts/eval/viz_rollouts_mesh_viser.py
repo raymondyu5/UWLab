@@ -15,6 +15,7 @@ Then open http://localhost:8080. --share prints a public link (relayed via viser
 
 import argparse
 import os
+import threading
 import time
 
 import numpy as np
@@ -131,6 +132,7 @@ def main():
         + "Robot: light→dark blue = low→high a; cube: plum shades.")
 
     handles = {}
+    lock = threading.RLock()  # GUI callbacks run on other threads than the play loop
 
     def visible(i):
         if only.value != "all":
@@ -164,36 +166,39 @@ def main():
                                            visible=show_cube_tr.value and visible(i))
 
     def draw(t):
-        for i in range(N):
-            vis = visible(i)
-            for b in names:
-                h = handles.get((i, b))
-                if h is None:
-                    continue
-                h.visible = vis
-                if vis:
-                    j = names.index(b)
-                    h.position = R["body_pos"][t, i, j]
-                    h.wxyz = R["body_quat"][t, i, j]
-            h = handles[(i, "__cube__")]
-            h.visible = vis
-            if vis:
-                h.position = R["cube_pos"][t, i]
-                h.wxyz = R["cube_quat"][t, i]
-        if pc_env.value != "none":
-            i = int(pc_env.value.split()[1])
-            pts = R["pc"][t, i].astype(np.float32)
-            m = R["pc_objmask"][t, i]
-            keep = np.all(np.abs(pts - R["cube_pos"][0, i]) < 1.0, axis=1)  # very noisy points: crop to 1 m
-            cols = np.where(m[:, None], ORANGE[None], GREY[None])
-            server.scene.add_point_cloud("/pc", pts[keep], cols[keep], point_size=0.005)
-        else:
-            server.scene.add_point_cloud("/pc", np.zeros((0, 3), np.float32), GREY, point_size=0.005, visible=False)
-        lines = []
-        for li, lv in enumerate(levels):
-            ids = np.nonzero(lvl_of == li)[0]
-            lines.append(f"a={lv:g}: success now {int(R['succ'][t, ids].sum())}/{len(ids)}")
-        status.content = f"**step {t}/{T - 1}**  \n" + "  \n".join(lines)
+      with lock:
+          for i in range(N):
+              vis = visible(i)
+              for b in names:
+                  h = handles.get((i, b))
+                  if h is None:
+                      continue
+                  h.visible = vis
+                  if vis:
+                      j = names.index(b)
+                      h.position = R["body_pos"][t, i, j]
+                      h.wxyz = R["body_quat"][t, i, j]
+              h = handles.get((i, "__cube__"))
+              if h is None:
+                  continue
+              h.visible = vis
+              if vis:
+                  h.position = R["cube_pos"][t, i]
+                  h.wxyz = R["cube_quat"][t, i]
+          if pc_env.value != "none":
+              i = int(pc_env.value.split()[1])
+              pts = R["pc"][t, i].astype(np.float32)
+              m = R["pc_objmask"][t, i]
+              keep = np.all(np.abs(pts - R["cube_pos"][0, i]) < 1.0, axis=1)  # very noisy points: crop to 1 m
+              cols = np.where(m[:, None], ORANGE[None], GREY[None])
+              server.scene.add_point_cloud("/pc", pts[keep], cols[keep], point_size=0.005)
+          else:
+              server.scene.add_point_cloud("/pc", np.zeros((0, 3), np.float32), GREY, point_size=0.005, visible=False)
+          lines = []
+          for li, lv in enumerate(levels):
+              ids = np.nonzero(lvl_of == li)[0]
+              lines.append(f"a={lv:g}: success now {int(R['succ'][t, ids].sum())}/{len(ids)}")
+          status.content = f"**step {t}/{T - 1}**  \n" + "  \n".join(lines)
 
     build_meshes()
     build_trails()
@@ -205,14 +210,21 @@ def main():
         client.camera.up_direction = (0.0, 0.0, 1.0)
 
     def refresh(_=None):
-        build_trails()
+        with lock:
+            build_trails()
         draw(int(t_slider.value))
 
     for ctl in [t_slider, only, pc_env] + lvl_boxes:
         ctl.on_update(refresh if ctl is not t_slider else (lambda _: draw(int(t_slider.value))))
     for ctl in (show_tips, show_cube_tr):
         ctl.on_update(refresh)
-    opacity.on_update(lambda _: (build_meshes(), draw(int(t_slider.value))))
+    def set_opacity(_):
+        with lock:
+            for (i, b), h in handles.items():
+                if b != "__cube__":
+                    h.opacity = float(opacity.value)
+
+    opacity.on_update(set_opacity)
     draw(0)
     print(f"viser running: http://localhost:{a.port}", flush=True)
     for i in range(N):
@@ -258,7 +270,10 @@ def main():
 
     while True:
         if playing.value:
-            t_slider.value = (int(t_slider.value) + 1) % T
+            try:
+                t_slider.value = (int(t_slider.value) + 1) % T
+            except Exception as e:  # never let one bad frame take the server down
+                print(f"draw error at step {int(t_slider.value)}: {e!r}", flush=True)
         time.sleep(1.0 / fps.value)
 
 
