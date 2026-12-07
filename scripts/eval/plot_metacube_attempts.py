@@ -76,7 +76,7 @@ def main():
     ax_s.set_ylabel("success rate")
     ax_s.set_title("success at any step (full attempt)", fontsize=10)
     ax_t[0].set_ylabel("policy steps (successful episodes)")
-    ax_s.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=len(a.policy))
+    ax_s.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=min(len(a.policy), 2))
     fig_s.tight_layout()
     for ax in ax_t:
         ax.legend(*ax.get_legend_handles_labels(), frameon=False, fontsize=8, loc="upper left")
@@ -84,7 +84,7 @@ def main():
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     base = a.out[:-4] if a.out.endswith(".png") else a.out
     for fig, suf in ((fig_s, "success"), (fig_t, "steps")):
-        fig.savefig(f"{base}_{suf}.png", dpi=150)
+        fig.savefig(f"{base}_{suf}.png", dpi=150, bbox_inches="tight")
         print(f"{base}_{suf}.png")
 
 

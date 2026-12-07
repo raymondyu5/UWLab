@@ -217,3 +217,16 @@ Question: is the clean base (which leaks the cube location even at α = 1) what 
 - Code: teacher_pcd_emb is computed from `meta.noise.last_clean` when the base is noisy (commit 1798e77). Launcher: `scripts/local/noisybase_distill_ppo.sh`; runs `RecurrentCube_noisybase_distill_beta0_s0_local_*` and `RecurrentCube_noisybase_ppo_from_distill_s0_local_*`.
 - Env check (`check_meta_episodes.py --fixed_noise --teacher_obs --curriculum 0`, logs/checks/check_noisybase_teacher.log): PASS; base cloud = noisy (max dev 0); |teacher − actor emb| / |actor| ≈ 0.03–0.14 at α < 0.05, 0.7 at α > 0.5.
 - Eval plan: metacube without `--base_clean_pc`, against flat ckpt 150 with a noisy base (its original collapse setting).
+- Done (2026-12-07). Training, last 20 rollouts, success att1 by noise bin (0-.05 / .05-.1 / .1-.2 / .2-.5 / .5-1): noisy base 0.82 / 0.77 / 0.63 / 0.35 / 0.12 vs clean base 0.84 / 0.85 / 0.81 / 0.72 / 0.66. The noisy-base run is still rising at rollout 300. Plot: logs/eval/recurrent_cube/noisybase/train_ppo_noisy_vs_clean.png.
+- Metacube eval, all policies with a noisy base and fixed noise (logs/eval/recurrent_cube/noisybase/, run locally):
+
+| policy | att1 mean | att1 α ≤ .05 | att1 α .075–.3 | att1 α ≥ .5 | paired att2−att1 success (all; α ≥ .5) | paired att2−att1 steps (all) |
+|---|---|---|---|---|---|---|
+| flat 150, noisy base | 0.27 | 0.70 | 0.15 | 0 | +0.00; n/a | +0.5 ± 1.1 |
+| distill 150, noisy base | 0.30 | 0.48 | 0.33 | 0.07 | +0.03; +0.00 | −8.3 ± 2.0 |
+| distill + PPO 300, noisy base | 0.52 | 0.81 | 0.60 | 0.12 | +0.02; +0.06 ± 0.02 | −4.3 ± 1.1 |
+| distill + PPO 300, clean base | 0.75 | 0.85 | 0.74 | 0.66 | +0.06; +0.13 ± 0.03 | −7.2 ± 0.8 |
+| flat 150, clean base | 0.27 | 0.69 | 0.15 | 0 | −0.00; n/a | −0.8 ± 1.3 |
+
+- Conclusions: (1) Most of the clean-base run's high-noise success came from the clean base: at α ≥ 0.5 attempt 1 drops 0.66 → 0.12. (2) A clean base alone does nothing for the flat policy (identical with either base), so the clean-base run had learned to exploit it. (3) Without the leak, distill + PPO is still far more noise-robust than flat at moderate noise (α 0.1–0.3: 0.66 / 0.55 / 0.38 vs 0.09 / 0.04 / 0.05) and nonzero at α ≥ 0.5 (0.09–0.16 vs 0). (4) The memory effect survives but is smaller: paired steps −4.3 (vs −7.2), success +0.06 at α ≥ 0.5 (vs +0.13); att3 is −19 ± 7 steps faster at α ≥ 0.5 but on only 23 paired episodes.
+- Plots: noisybase_vs_clean_{success,steps}.png, attempt_speedup_noisybase.png.
