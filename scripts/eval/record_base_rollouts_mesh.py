@@ -36,6 +36,8 @@ parser.add_argument("--levels", type=str, default="0,0.1,0.3,0.6,1.0")
 parser.add_argument("--per_level", type=int, default=6)
 parser.add_argument("--cube_pose", type=str, default=None, help="x,y[,z] env-local; default env 0's sampled pose")
 parser.add_argument("--block_z", type=float, default=None, help="table block z offset; default middle of range")
+parser.add_argument("--iid_noise", action="store_true", default=False,
+                    help="fresh eps every step (default: one eps per cube vertex held for the episode)")
 parser.add_argument("--seed", type=int, default=0)
 parser.add_argument("--out", type=str, required=True)
 AppLauncher.add_app_launcher_args(parser)
@@ -163,7 +165,7 @@ def main():
         residual_dims=parse_dims(rfs_cfg.get("residual_dims") or ""), asymmetric_ac=False)
     isaac = rfs_env.env.unwrapped
     lv = torch.tensor(levels, device=isaac.device).repeat_interleave(args_cli.per_level)
-    meta = MetaEpisodeManager(isaac, n_episodes=1, cube_only=True, fixed_noise=True)
+    meta = MetaEpisodeManager(isaac, n_episodes=1, cube_only=True, fixed_noise=not args_cli.iid_noise)
     meta.alpha_fn = lambda ids: lv[ids]
     pcn = meta.noise
 
@@ -251,7 +253,7 @@ def main():
     for b, v, f, c in meshes:
         print(f"  {b:28s} {len(v):7d} v {len(f):7d} f  extent {np.ptp(v, 0).round(3)}", flush=True)
 
-    out.update(alpha=lv.cpu().numpy(), levels=np.array(levels), body_names=np.array(robot.body_names),
+    out.update(iid_noise=np.array(bool(args_cli.iid_noise)), alpha=lv.cpu().numpy(), levels=np.array(levels), body_names=np.array(robot.body_names),
                cube_local=fixed["local"].cpu().numpy(), mesh_body=np.array([m[0] for m in meshes]),
                diffusion_path=np.array(args_cli.diffusion_path or eval_cfg["diffusion_path"]))
     for k, (b, v, f, c) in enumerate(meshes):

@@ -46,6 +46,7 @@ def load(path, face_budget):
     R = {k: r[k] for k in ("body_pos", "body_quat", "cube_pos", "cube_quat", "succ", "alpha", "levels", "body_names",
                            "pc", "pc_objmask")}
     R["diffusion_path"] = str(r["diffusion_path"]) if "diffusion_path" in r.files else ""
+    R["iid"] = bool(r["iid_noise"]) if "iid_noise" in r.files else False
     by_body = {}
     for k, b in enumerate(r["mesh_body"]):
         by_body.setdefault(str(b), []).append((r[f"mesh_verts_{k}"], r[f"mesh_faces_{k}"]))
@@ -114,8 +115,9 @@ def main():
     status = server.gui.add_markdown("")
     server.gui.add_markdown(
         f"**{a.rec}**  \nbase: `{R['diffusion_path'].rstrip('/').split('/')[-1]}`  \n"
-        "Same cube start in every env; each env sees its own fixed noisy cube (cube points "
-        "x' = (1-a)x + a·eps, eps held per episode). Robot: light→dark blue = low→high a; cube: plum shades.")
+        "Same cube start in every env; cube points x' = (1-a)x + a·eps, "
+        + ("eps redrawn i.i.d. every step. " if R["iid"] else "eps held per episode (each env its own fixed noisy cube). ")
+        + "Robot: light→dark blue = low→high a; cube: plum shades.")
 
     handles = {}
 
