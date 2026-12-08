@@ -25,5 +25,18 @@ with the same point-cloud noise model as the ICL experiments.
   `logs/base/bc_cfm_pcd_cube_rfs150demos100_cubenoise01_absjoint_h16_hist4_extnoise_fast` (wandb off).
 - BC training cannot run in the local venv (numba needs numpy <= 1.26).
 
+(The user calls this recipe **context-smoothed pretraining**.)
+
 ## Results
-(pending)
+### Training (job 43920179, 1000 epochs, 68 min on one L40, exit 0)
+- train_loss 1.24 -> 0.028 (final).
+- val_mse bottoms around 0.0025 at epochs 280-440, then rises slowly to about 0.0028 (mild overfit on 100 demos).
+- best.ckpt (selected by val_mse, about epoch 440) is what `cfm_loading` picks by default, same as the original base.
+  latest.ckpt is also kept.
+- Both checkpoints are pulled to the local `logs/base/...`.
+
+### Cube-noise robustness, base only (pending)
+- `eval_rfs_robustness.py --policies base --conditions cubenoise`, levels 0,.05,.1,.2,.3,.5,.75,1, 512 envs x 2 trials
+  (128 episodes per level).
+- Original base: `configs/eval/cube_grasp_rfs_joint_abs.yaml`. Smoothed base: `configs/eval/cube_grasp_base_smoothed.yaml`.
+- Output: `logs/eval/smoothed_base/{orig,smoothed}`.
