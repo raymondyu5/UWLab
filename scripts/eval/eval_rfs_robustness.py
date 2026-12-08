@@ -61,6 +61,7 @@ parser.add_argument("--memory_ablation", type=str, default="none", choices=["non
 parser.add_argument("--video_envs", type=int, default=4,
                     help="with UWLAB_RENDER_BACKEND=warp: number of envs (0..K-1) rendered side by side, 4 per row; "
                          "also writes <video>.json with the attempt and success of every frame")
+parser.add_argument("--video_res", type=str, default="320x240", help="warp video: per-env panel WxH")
 parser.add_argument("--pc_noise_levels", type=str, default="0,0.005,0.01,0.02,0.03,0.05,0.075,0.1,0.2,0.5,1.0",
                     help="alphas for the 'pcnoise' condition; env i gets levels[i %% L] (balanced, one level per episode)")
 parser.add_argument("--base_clean_pc", action="store_true", default=False,
@@ -465,9 +466,10 @@ def main():
         asymmetric_ac=asym)
     isaac_env = rfs_env.env.unwrapped
     global _VIEWPORTS
+    _VW, _VH = (int(x) for x in args_cli.video_res.split("x"))
     if WARP_VIDEO:  # Warp ray-traced views of envs 0..K-1 (no RTX needed, e.g. H200)
         from uwlab.render.warp_viewport import WarpViewport, WarpViewportCfg
-        _VIEWPORTS = [WarpViewport(isaac_env, WarpViewportCfg(env_index=i, width=320, height=240))
+        _VIEWPORTS = [WarpViewport(isaac_env, WarpViewportCfg(env_index=i, width=_VW, height=_VH))
                       for i in range(min(args_cli.video_envs, args_cli.num_envs))]
     meta = None
     if use_meta:
