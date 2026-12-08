@@ -35,7 +35,29 @@ with the same point-cloud noise model as the ICL experiments.
   latest.ckpt is also kept.
 - Both checkpoints are pulled to the local `logs/base/...`.
 
-### Cube-noise robustness, base only (pending)
+### Cube-noise robustness, base only (jobs 43928307 / 43928308)
+Success by cube-noise level, 128 episodes per level (binomial SE about 0.03 at p = 0.1):
+
+| a | orig: last / ever | smoothed: last / ever |
+|---|---|---|
+| 0 | 0.09 / 0.15 | 0.10 / 0.12 |
+| 0.05 | 0.08 / 0.09 | 0.06 / 0.07 |
+| 0.1 | 0.03 / 0.05 | 0.05 / 0.09 |
+| 0.2 | 0.03 / 0.05 | 0.09 / 0.10 |
+| 0.3 | 0.02 / 0.03 | 0.08 / 0.09 |
+| 0.5 | 0.03 / 0.05 | 0.14 / 0.15 |
+| 0.75 | 0.02 / 0.04 | 0.09 / 0.09 |
+| 1 | 0.00 / 0.03 | 0.05 / 0.06 |
+
+- Pooled over levels: orig 0.037 / 0.062, smoothed 0.083 / 0.097.
+- The smoothed base is flat at about 0.1 across a. The original base matches it on a clean cloud and decays to
+  about 0.03 by a >= 0.1.
+- Mean closest palm-cube distance: orig 15 cm clean -> 22-24 cm noisy; smoothed 18-20 cm at every level.
+- Concern: the smoothed base may be close to cube-agnostic, since half its training samples have a > 0.5.
+- Both bases are weak alone (the residual takes the original base to about 0.8).
+- Per-level json: `logs/eval/smoothed_base/per_level.json`.
+
+### Setup
 - `eval_rfs_robustness.py --policies base --conditions cubenoise`, levels 0,.05,.1,.2,.3,.5,.75,1, 512 envs x 2 trials
   (128 episodes per level).
 - Original base: `configs/eval/cube_grasp_rfs_joint_abs.yaml`. Smoothed base: `configs/eval/cube_grasp_base_smoothed.yaml`.
