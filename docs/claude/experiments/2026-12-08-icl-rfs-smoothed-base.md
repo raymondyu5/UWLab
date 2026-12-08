@@ -24,7 +24,8 @@ Noise and meta-episodes for stages 2 and 3:
 Script: `scripts/cluster/train_icl_smoothed.sbatch` (STAGE=flat|distill|ppo), chained on klone gpu-l40 with afterok.
 
 ## Jobs
-(see below)
+- klone: flat 43929652 (time limit cut to 12 h to fit before the Dec 8 09:00 to Dec 9 09:00 maintenance),
+  distill 43929653 and ppo 43929654 (afterok chain, 24 h each; they start after maintenance).
 
 ## Results
 (pending)
