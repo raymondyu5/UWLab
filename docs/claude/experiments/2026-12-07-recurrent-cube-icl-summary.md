@@ -169,3 +169,12 @@ Same recipe, base sees the noisy cloud. All rows evaluated with the noisy base e
   `attempt_speedup_noisybase.png`, `train_ppo_noisy_vs_clean.png`.
 - Plot scripts: `scripts/eval/plot_{metacube_attempts,attempt_speedup,attempt_mechanism,memory_ablation,meta_train}.py`.
 - Videos: `logs/eval/recurrent_cube/videos_ppo_distill/` (annotated with `scripts/eval/annotate_meta_video.py`).
+- Attempt-speedup videos (2026-12-08), clean-base distill + PPO ckpt 300:
+  - Recording: 32 meta-episodes, seed 1, α ∈ {0.3, 0.5, 0.75, 1}, warp 400×300
+    (`eval_rfs_robustness.py --video --video_envs 32 --video_res 400x300`), in `logs/eval/recurrent_cube/videos_speedup/`.
+  - Composited by `scripts/eval/make_attempt_compare_video.py`: one row per cube; attempts 1/2/3 side by side, starting
+    together.
+  - `attempts_speedup_big.mp4`: hand-picked large speedups, envs 0/21/24 (81→31→30, 77→33→35, 81→36→39 steps).
+  - `attempts_speedup_mild.mp4`: hand-picked typical speedups, envs 18/9/3/7.
+  - All 32 meta-episodes, paired: attempt 2 − attempt 1 = −5.5 mean / −5 median steps (19 faster, 5 slower, n = 24);
+    attempt 3 − attempt 1 = −9.4 / −5 (18 faster, 4 slower, n = 25). Success 27/26/27 of 32.
