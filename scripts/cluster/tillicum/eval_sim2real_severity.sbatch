@@ -16,7 +16,8 @@ cd /gpfs/scrubbed/wph52/UWLab
 R=logs/rfs
 POLS=($R/RecurrentCube_ppo_from_distill_s0_local_1205_0315/model_000300.zip
       $R/RecurrentCube_nonoise_ppo_from_distill_s0_local_1209_0151/model_000300.zip
-      $R/GraspCube-JointAbs_0509_0950_e7765f/model_000150.zip)
+      $R/GraspCube-JointAbs_0509_0950_e7765f/model_000150.zip
+      $R/GraspCube-JointAbs_0509_0950_e7765f/model_000700.zip)  # 3: final flat RFS ckpt
 P=${POLS[$SLURM_ARRAY_TASK_ID]}
 # s:   drop keep = 1-0.5s, outliers 0.01s, offset 0.03s, cloud lag round(2s), action delay round(s), arm gain 1-0.3s,
 #      mass 1+1.5s (half-up rounding for the integer step delays; a zero delay is omitted). pcview at every s.
