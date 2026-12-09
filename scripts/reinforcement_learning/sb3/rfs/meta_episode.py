@@ -77,10 +77,16 @@ class PcNoise:
         self.eps = None
         self.eps_stale = torch.ones(isaac_env.num_envs, dtype=torch.bool, device=isaac_env.device)
 
+        # pre: optional callable (env, pc, objmask) -> (pc, objmask) applied to the sampled cloud before anything else,
+        # e.g. eval-time sensor artifacts (scripts/eval/pc_artifacts.py); both the clean and the noisy cloud include it
+        self.pre = None
+
         def noisy_pc(env, **kw):
             pc = orig(env, **kw)  # (N, 3, P)
-            self.last_clean = pc
             objmask = getattr(self.sampler, "last_object_mask", None)
+            if self.pre is not None:
+                pc, objmask = self.pre(env, pc, objmask)
+            self.last_clean = pc
             self.last_objmask = objmask
             if not bool((self.alpha > 0).any()):
                 out = pc

@@ -14,6 +14,15 @@ conditions, so startup is paid once. Every perturbation is applied at runtime:
                       a per episode from --pc_noise_levels (env i -> levels[i % L]); also pcnoise_<a> (fixed a)
   cubenoise           same as pcnoise but only the cube's points are noised (arm/hand points stay clean); uses
                       CachedSamplePC.track_object_mask to know which points are the cube; also cubenoise_<a>
+  Sim-to-real point-cloud artifacts (scripts/eval/pc_artifacts.py; applied before any synthetic noise, so the base
+  policy and the actor both see them):
+  pcview              single fixed camera: back side of the cube and cube points hidden behind the arm/hand removed
+  pcdrop_<k>          each cube point survives with probability k (sparse returns)
+  pcoutlier_<f>       a fraction f of all points becomes uniform outliers in the crop box (flying pixels / clutter)
+  pcoffset_<m>        cube points shifted m metres in a random horizontal direction, fixed per trial (calibration error)
+  pclag_<k>           the cloud is k control steps old (perception latency)
+  pcstale_<k>         the cloud is refreshed every k control steps (low camera rate)
+  Conditions compose with '+', e.g. pcview+pcoffset_0.02+pclag_1+delay_1.
   push_<k>            random pushes on the cube: every 1 s a random-direction force of k x cube weight for 0.2 s\n                      (k=1 gives ~2 m/s if unresisted, so use k <= 1)
 
 The env's own mass/friction reset events are disabled; this script samples those values itself.
@@ -74,6 +83,9 @@ parser.add_argument("--meta_episodes", type=int, default=3,
                     help="'metacube' condition: attempts per meta-episode (same cube start pose, one noise level)")
 parser.add_argument("--meta_levels", type=str, default="0,0.02,0.05,0.075,0.1,0.2,0.3,0.5,0.75,1",
                     help="alphas for the 'metacube' condition (cube points only); env i gets levels[i %% L]")
+parser.add_argument("--meta_all", action="store_true", default=False,
+                    help="run every condition as --meta_episodes-attempt meta-episodes (cube pose pinned, no cube noise "
+                         "unless the condition adds it), so recurrent policies can adapt across attempts")
 parser.add_argument("--record_pc", type=int, default=0,
                     help="pcnoise: save clean+noisy point clouds, cube and hand for envs 0..K-1 in trial 0 (for viser)")
 add_speed_args(parser)
@@ -111,6 +123,7 @@ from wrapper import RFSWrapper, parse_dims  # noqa: E402
 from meta_episode import MetaEpisodeManager, PcNoise  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pc_artifacts import PcArtifacts  # noqa: E402
 from robustness_metrics import episode_metrics, summarize  # noqa: E402
 
 _UWLAB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -123,15 +136,25 @@ CONTACT_SENSORS = ["palm_lower_contact", "fingertip_contact", "thumb_fingertip_c
                    "fingertip_2_contact", "fingertip_3_contact"]
 
 
-def parse_condition(name: str):
+NOISE_KINDS = ("pcnoise", "cubenoise", "metacube")
+ART_KINDS = {"pcview": "view", "pcdrop": "drop", "pcoutlier": "outlier", "pcoffset": "offset", "pclag": "lag",
+             "pcstale": "stale"}
+
+
+def parse_one(name: str):
     if name == "nominal":
         return "nominal", None
     kind, _, val = name.partition("_")
-    if name in ("pcnoise", "cubenoise", "metacube"):
+    if name in NOISE_KINDS or name == "pcview":
         return name, None
-    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise", "cubenoise"):
+    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise", "cubenoise") + tuple(ART_KINDS):
         raise ValueError(f"unknown condition {name!r}")
     return kind, float(val)
+
+
+def parse_condition(name: str) -> dict:
+    """'a_1+b+c_2' -> {kind: value}; the first part's kind is the condition's primary kind."""
+    return dict(parse_one(part) for part in name.split("+"))
 
 
 class Perturber:
@@ -153,7 +176,7 @@ class Perturber:
         self.arm_ids, _ = self.robot.find_joints("panda_joint.*")
         self.hand_ids, _ = self.robot.find_joints("j[0-9]+")
         self.weight = (self.mass0[:, 0] * 9.81).to(isaac_env.device)  # N, default mass
-        self.kind, self.val = "nominal", None
+        self.kind, self.val, self.mods = "nominal", None, {}
         self._orig_env_step = rfs_env.env.step
         self.pc_levels = [float(x) for x in args_cli.pc_noise_levels.split(",")]
         self.meta_levels = [float(x) for x in args_cli.meta_levels.split(",")]
@@ -162,22 +185,31 @@ class Perturber:
         self.noise = meta.noise if meta is not None else PcNoise(isaac_env, cube_only=False)
         self._delay_buf = None
         self.rng = np.random.default_rng(args_cli.seed)
+        self.art = PcArtifacts(self.n, isaac_env.device)
 
     # -- per-condition setup -------------------------------------------------
     def set_condition(self, name):
-        self.kind, self.val = parse_condition(name)
+        self.mods = parse_condition(name)
+        self.kind, self.val = next(iter(self.mods.items()))
         kp, kd = self.kp0.clone(), self.kd0.clone()
-        if self.kind in ("armgain", "handgain"):
-            ids = self.arm_ids if self.kind == "armgain" else self.hand_ids
-            kp[:, ids] *= self.val
-            kd[:, ids] *= self.val
+        for g in ("armgain", "handgain"):
+            if g in self.mods:
+                ids = self.arm_ids if g == "armgain" else self.hand_ids
+                kp[:, ids] *= self.mods[g]
+                kd[:, ids] *= self.mods[g]
         self.robot.write_joint_stiffness_to_sim(kp)
         self.robot.write_joint_damping_to_sim(kd)
         self.rfs_env.env.step = self._orig_env_step
         self._delay_buf = None
-        if self.kind == "delay" and self.val > 0:
+        if self.mods.get("delay", 0) > 0:
             self.rfs_env.env.step = self._delayed_step
+        self.art.configure({ART_KINDS[k]: (1.0 if v is None else v) for k, v in self.mods.items() if k in ART_KINDS})
+        self.noise.pre = self.art if self.art.active else None
         self._clear_push()
+
+    @property
+    def has_pc(self):
+        return any(k in NOISE_KINDS or k in ART_KINDS for k in self.mods)
 
     @property
     def pc_alpha(self):
@@ -186,21 +218,23 @@ class Perturber:
     def before_reset(self):
         """Set the per-env point-cloud noise level before reset so warmup/history observations are noisy too."""
         a = torch.zeros(self.n, device=self.env.device)
-        if self.kind in ("pcnoise", "cubenoise", "metacube"):
-            if self.val is None:
-                levels = self.meta_levels if self.kind == "metacube" else self.pc_levels
+        nk = next((k for k in self.mods if k in NOISE_KINDS), None)
+        if nk is not None:
+            if self.mods[nk] is None:
+                levels = self.meta_levels if nk == "metacube" else self.pc_levels
                 lv = torch.tensor(levels, device=self.env.device)
                 a = lv[torch.arange(self.n, device=self.env.device) % len(lv)]
             else:
-                a[:] = self.val
-        self.noise.cube_only = self.kind in ("cubenoise", "metacube")
+                a[:] = self.mods[nk]
+        self.noise.cube_only = nk in ("cubenoise", "metacube")
+        self.art.resample_offset()
         self.noise.alpha.copy_(a)
         if self.meta is not None:  # every trial starts a new meta-episode; the manager sets alpha at the reset
             self.meta.alpha_fn = lambda ids, a=a: a[ids]
             self.meta.force_new_meta()
 
     def _delayed_step(self, action):
-        k = int(self.val)
+        k = int(self.mods["delay"])
         if self._delay_buf is None:
             self._delay_buf = deque([action.clone()] * k, maxlen=k + 1)
         self._delay_buf.append(action.clone())
@@ -213,10 +247,10 @@ class Perturber:
         n = self.n
         mass_s = self.rng.uniform(*TRAIN_MASS, size=n)
         fric = self.rng.uniform(*TRAIN_FRIC, size=n)
-        if self.kind == "mass":
-            mass_s[:] = self.val
-        if self.kind == "fric":
-            fric[:] = self.val
+        if "mass" in self.mods:
+            mass_s[:] = self.mods["mass"]
+        if "fric" in self.mods:
+            fric[:] = self.mods["fric"]
         view = self.obj.root_physx_view
         s = torch.tensor(mass_s, dtype=self.mass0.dtype)
         view.set_masses(self.mass0 * s[:, None], self.idx_cpu)
@@ -229,12 +263,12 @@ class Perturber:
 
     # -- per control step ------------------------------------------------------
     def before_step(self, step_idx):
-        if self.kind != "push":
+        if "push" not in self.mods:
             return
         phase = step_idx % PUSH_PERIOD
         if phase == 0:
             d = torch.randn(self.n, 3, device=self.env.device)
-            self._push_f = d / d.norm(dim=1, keepdim=True) * (self.val * self.weight)[:, None]
+            self._push_f = d / d.norm(dim=1, keepdim=True) * (self.mods["push"] * self.weight)[:, None]
         self._clear_push()
         if phase < PUSH_LEN:
             # re-set every step: the composer stores the force in the body frame at the time of the call
@@ -458,7 +492,7 @@ def main():
     ckpts = [p for p in policies if p != "base"]
     recurrent = {p: is_recurrent_zip(p) for p in ckpts}
     conds = [c.strip() for c in args_cli.conditions.split(",") if c.strip()]
-    use_meta = any(recurrent.values()) or any(c.startswith("metacube") for c in conds)
+    use_meta = any(recurrent.values()) or any(c.startswith("metacube") for c in conds) or args_cli.meta_all
     asym = (True if any(recurrent.values()) else resolve_asymmetric_ac(False, rfs_cfg, ckpts[0])) if ckpts else False
     rfs_env = RFSWrapper.from_cfg(
         env, diffusion_path=eval_cfg["diffusion_path"], rfs_cfg=rfs_cfg, gamma=ppo_cfg["gamma"],
@@ -513,11 +547,11 @@ def main():
         for cond in conds:
             t0 = time.time()
             pert.set_condition(cond)
-            n_att = args_cli.meta_episodes if pert.kind == "metacube" else 1
+            n_att = args_cli.meta_episodes if (pert.kind == "metacube" or args_cli.meta_all) else 1
             traces_att = [[] for _ in range(n_att)]
             for trial in range(args_cli.num_trials):
                 frames = [] if (args_cli.video and trial == 0) else None
-                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.kind in ("pcnoise", "cubenoise", "metacube")) else None
+                pc_rec = {} if (args_cli.record_pc and trial == 0 and pert.has_pc) else None
                 obs_np, att_start = None, []
                 frame_att, _FRAME_SUCC[:] = [], []
                 for att in range(n_att):
@@ -551,6 +585,8 @@ def main():
               np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cname}.npz"), **tr)
               s = summarize(episode_metrics(tr))
               s.update(policy=tag, policy_path=pol, condition=cname, seconds=round(time.time() - t0, 1))
+              if pert.art.active:
+                  s["pc_artifacts"] = {k: round(v, 4) for k, v in pert.art.stats.items()}
               with open(res_path, "a") as f:
                 f.write(json.dumps(s) + "\n")
               print(f"[robust] {tag:16s} {cname:14s} succ {s['success']:.3f} ever {s['success_ever']:.3f} "
