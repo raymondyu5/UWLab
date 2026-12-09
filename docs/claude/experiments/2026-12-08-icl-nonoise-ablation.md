@@ -47,3 +47,5 @@ Findings:
   directly on attempt 1, so memory has nothing to add. Noise during training is what makes the policy use memory.
 
 Stats: paired first-success-step differences from the `traces__*_metacube_att{1,2,3}.npz` files.
+
+Plot: `logs/eval/recurrent_cube/nonoise/attempt_improvement_noise_vs_nonoise.png` (`scripts/eval/plot_attempt_improvement.py`).
