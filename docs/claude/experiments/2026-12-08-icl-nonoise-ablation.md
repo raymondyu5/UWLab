@@ -25,8 +25,25 @@ Runs:
 - PPO: `logs/rfs/RecurrentCube_nonoise_ppo_from_distill_s0_local_<stamp>`, which starts when distill ends
 
 ## Results
-Distill rollout 1: success 0.76 on the clean cloud.
+PPO finished at about 10:10 on Dec 9. During training, attempts 1/2/3 were equal throughout: distill 0.75/0.75/0.76, and PPO end
+about 0.96 with about 33 steps on every attempt.
 
-Pending: the `metacube` eval of ckpt 300 against the reference ckpt 300. The eval covers α levels 0–1 with paired
-attempt-k vs attempt-1 success and steps to success. The key result is the speedup at α = 0, where both policies are
-in distribution.
+The metacube eval of ckpt 300 uses the same command as the reference run (`--fixed_noise --base_clean_pc`, 1200 meta-episodes,
+`logs/eval/recurrent_cube/nonoise/`). In the table, success is any-step, and Δk is the paired steps change from attempt 1 to attempt k
+(same meta-episode, both successful), ±1 SE.
+
+| α | reference succ 1/2/3 | ref Δ2 / Δ3 | no-noise succ 1/2/3 | no-noise Δ2 / Δ3 |
+|---|---|---|---|---|
+| 0 | .82/.85/.84 | −8.7 / −8.7 | .97/.97/.98 | −0.7±1.3 / −1.6±1.1 |
+| ≤.05 | .85/.84/.85 | −7.6 / −6.8 | .94/.93/.93 | −1.6 / −1.5 |
+| .075–.3 | .75/.82/.85 | −4.4 / −7.4 | .26/.27/.27 | −0.1 / −5.5±3.9 (n≈75) |
+| ≥.5 | .66/.79/.82 | −10.8 / −12.8 | .00/.00/.00 | — |
+| all | .75/.82/.84 | −7.2±0.8 / −8.6±0.9 | .39/.39/.39 | −1.3±1.2 / −2.3±1.2 |
+
+Findings:
+- Without training noise there is no speedup across attempts; Δ is within about 1–2 SE of 0.
+- The ablation also does not recover on later attempts once the cloud is noisy: .26 at α .075–.3 and 0 at α ≥ .5 on every attempt.
+- At α = 0 it is faster and better (.97 success, 28 steps vs .82 and 50). Without noise the clean cloud gives the cube location
+  directly on attempt 1, so memory has nothing to add. Noise during training is what makes the policy use memory.
+
+Stats: paired first-success-step differences from the `traces__*_metacube_att{1,2,3}.npz` files.
