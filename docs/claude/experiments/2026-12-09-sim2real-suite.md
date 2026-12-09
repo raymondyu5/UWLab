@@ -172,3 +172,24 @@ Success on attempts 1/2/3, over 32 meta-episodes:
 - The two ICL runs have identical scenes (envs 31/9/6/20), so the same rows in their videos show the same cubes.
 - RFS and base drew different scenes.
 - Base alone succeeds only twice in 96 attempts, so the residual and steering are what make the policies robust to this shift.
+
+## Severity sweep of the hard combination (2026-12-09, tillicum 603638 / 603727_3)
+Every component of HARD is scaled by s in {0.25, 0.5, 0.75, 1, 1.25, 1.5}; s = 0 is no shift. Sbatch:
+`scripts/cluster/tillicum/eval_sim2real_severity.sbatch`; plot: `scripts/eval/plot_severity.py`. Each point is 600 meta-episodes.
+Results are in `logs/eval/sim2real/severity/p{0..3}/` and the figure is `severity.png`. Success is per attempt (att1 → att3), plus the
+fraction solved within 3 attempts:
+
+| s | ICL noise-trained | ICL no-noise | RFS ckpt 150 |
+|---|---|---|---|
+| 0 | .84→.85 (.97) | .99→.96 (.99) | .73→.75 (.81) |
+| .5 | .70→.77 (.89) | .81→.82 (.94) | .59→.60 (.77) |
+| 1 | .52→.58 (.73) | .58→.58 (.80) | .40→.41 (.64) |
+| 1.25 | .45→.55 (.68) | .47→.50 (.70) | .35→.34 (.57) |
+| 1.5 | .33→.37 (.54) | .34→.33 (.56) | .22→.21 (.41) |
+
+- On attempt 3, no-noise ICL's lead shrinks steadily with severity, from +.11 at s = 0 to 0 at s = 1. Noise-trained ICL then leads at
+  s ≥ 1.25 (+.05 at 1.25, +.04 at 1.5).
+- In this rerun the hard condition (s = 1) is a tie (.58 vs .58). The suite's .64 vs .62 is within run-to-run noise.
+- On attempt 1, no-noise ICL is better or equal at every s. Within 3 attempts it is better or equal everywhere (its retries are more diverse).
+- Steps: noise-trained ICL improves by 5–15 steps from att1 to att3 at every s. No-noise ICL starts much faster (28–39 steps at s ≤ .25), but the
+  speed advantage disappears at s ≥ .5. At s ≥ .75 noise-trained ICL's att3 is the fastest of all (50 vs 54–62).
