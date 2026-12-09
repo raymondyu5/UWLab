@@ -12,6 +12,13 @@ i.e. with c = 1 the noise ramps up over the attempts (0, base/2, base for n = 3)
 clearly, so the policy succeeds more often early in training and later attempts reward remembering where the cube was.
 Training decays c from 1 to 0 (MetaTrainLogCallback); c = 0 (the default, and in evaluation) is a fixed level.
 
+Also held for the whole meta-episode (``pin_table`` / ``pin_physics``, both on by default):
+  - the table height (``reset_table_block`` event): redrawn only at a meta-episode start, re-applied at the next attempts,
+    so the pinned cube pose (which includes its height) rests on the same table in every attempt;
+  - the object's mass and friction (``randomize_object_mass`` / ``randomize_object_material`` events): their
+    ``min_step_count_between_reset`` throttle is replaced by "redraw exactly at meta-episode starts", so they never
+    change between attempts.
+
 Everything is driven from inside the env reset (the ``reset_object`` event term func is wrapped), so the observations
 computed right after a reset, including the warmup frames, already see the pinned pose and the new noise level, for both
 explicit ``env.reset()`` and the auto-resets inside ``env.step``. All buffers are per env.
@@ -28,6 +35,22 @@ averaging over time does not remove the noise.
 from __future__ import annotations
 
 import torch
+
+
+class _MetaStartOnly:
+    """Wraps a reset event term (function or ManagerTermBase instance) to run only for envs starting a meta-episode."""
+
+    def __init__(self, func, meta):
+        self._func, self._meta = func, meta
+
+    def __call__(self, env, env_ids, **kw):
+        ids = MetaEpisodeManager._as_ids(env, env_ids)
+        ids = ids[self._meta.meta_start[ids]]
+        if ids.numel() > 0:
+            self._func(env, ids, **kw)
+
+    def __getattr__(self, name):  # reset() etc. of class-based terms
+        return getattr(self._func, name)
 
 
 class PcNoise:
@@ -121,6 +144,11 @@ class MetaEpisodeManager:
         fixed_noise: bool = False,
         object_name: str = "grasp_object",
         reset_term: str = "reset_object",
+        pin_table: bool = True,
+        table_term: str = "reset_table_block",
+        table_name: str = "table_block",
+        pin_physics: bool = True,
+        physics_terms: tuple[str, ...] = ("randomize_object_material", "randomize_object_mass"),
     ):
         self.env = isaac_env
         self.n_episodes = int(n_episodes)
@@ -140,7 +168,14 @@ class MetaEpisodeManager:
         self.curriculum = 0.0
         # Optional override: callable(env_ids tensor) -> alpha tensor, e.g. fixed per-env levels for evaluation.
         self.alpha_fn = None
+        self.table_pose = torch.zeros(n, 7, device=dev)
+        # order matters: the event manager runs reset terms in cfg order (reset_table_block, reset_object, then the
+        # material/mass terms), so the table is pinned before the cube is placed, and the physics filters see the
+        # meta_start flags that the reset_object hook has just updated.
         self._wrap_reset_event(reset_term)
+        self.pinned_table = pin_table and self._wrap_table_event(table_term, table_name)
+        # n_episodes == 1: every reset starts a meta-episode; keep the env's own throttle there
+        self.pinned_physics = self._wrap_physics_events(physics_terms) if (pin_physics and self.n_episodes > 1) else []
 
     def sample_alpha(self, env_ids: torch.Tensor) -> torch.Tensor:
         if self.alpha_fn is not None:
@@ -206,6 +241,65 @@ class MetaEpisodeManager:
                 write(self.pose[cont_ids], env_ids=cont_ids)  # velocities were already zeroed by the original event
 
         cfg.func = hooked
+
+    def _reset_term_cfg(self, name: str):
+        em = self.env.event_manager
+        names = em._mode_term_names.get("reset", [])
+        return em._mode_term_cfgs["reset"][names.index(name)] if name in names else None
+
+    @staticmethod
+    def _as_ids(env, env_ids) -> torch.Tensor:
+        if env_ids is None or isinstance(env_ids, slice):
+            return torch.arange(env.num_envs, device=env.device)
+        return torch.as_tensor(env_ids, device=env.device, dtype=torch.long)
+
+    def _wrap_table_event(self, term: str, table_name: str) -> bool:
+        """Table height: drawn by the env's own event at a meta-episode start, re-applied for attempts 2..N.
+
+        Runs before the reset_object hook, so inner_idx still holds the previous attempt: an env continues its
+        meta-episode iff (inner_idx + 1) % n != 0."""
+        cfg = self._reset_term_cfg(term)
+        if cfg is None:
+            return False
+        orig = cfg.func
+        block = self.env.scene[table_name]
+
+        def hooked(env, env_ids, **kw):
+            captured = {}
+            write = block.write_root_pose_to_sim
+
+            def recording_write(pose, env_ids=None, **k):
+                captured["pose"] = pose.clone()
+                return write(pose, env_ids=env_ids, **k)
+
+            block.write_root_pose_to_sim = recording_write
+            try:
+                orig(env, env_ids, **kw)
+            finally:
+                del block.write_root_pose_to_sim
+            ids = self._as_ids(env, env_ids)
+            if ids.numel() == 0:
+                return
+            cont = (self.inner_idx[ids] + 1) % self.n_episodes != 0
+            if "pose" in captured and bool((~cont).any()):
+                self.table_pose[ids[~cont]] = captured["pose"][~cont]
+            if bool(cont.any()):
+                write(self.table_pose[ids[cont]], env_ids=ids[cont])
+
+        cfg.func = hooked
+        return True
+
+    def _wrap_physics_events(self, terms) -> list[str]:
+        """Mass/friction randomization: applied at every meta-episode start and never between attempts."""
+        done = []
+        for term in terms:
+            cfg = self._reset_term_cfg(term)
+            if cfg is None:
+                continue
+            cfg.min_step_count_between_reset = 0  # the throttle could fire between attempts; meta starts replace it
+            cfg.func = _MetaStartOnly(cfg.func, self)
+            done.append(term)
+        return done
 
     # -- observation helpers ---------------------------------------------------
     def ep_onehot(self) -> torch.Tensor:

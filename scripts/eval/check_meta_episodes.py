@@ -4,6 +4,7 @@ Sanity check for meta-episodes (scripts/reinforcement_learning/sb3/rfs/meta_epis
 Runs the base CFM (zero residual, N(0, I) noise) through RFSWrapper + MetaEpisodeManager for a bit more than one
 meta-episode and checks:
   - the cube start pose of attempts 2..N equals attempt 1's, and changes at the next meta-episode;
+  - the table height and the cube's mass / friction are constant within a meta-episode and redrawn at the next one;
   - the meta-episode's base alpha is constant within it and resampled at the next one; with --curriculum c the attempt's
     alpha is base * (1 - c (n-1-k)/(n-1));
   - every attempt has the same number of policy steps (warmup after auto-resets);
@@ -77,12 +78,20 @@ def main():
     ep_len = int(isaac.max_episode_length)
     steps = args_cli.steps or int(1.2 * args_cli.meta_episodes * ep_len)
 
+    table = isaac.scene["table_block"]
+
+    def phys():
+        return dict(table_z=(table.data.root_pos_w[:, 2] - origins[:, 2]).clone(),
+                    mass=obj.root_physx_view.get_masses()[:, 0].clone(),
+                    fric=obj.root_physx_view.get_material_properties()[:, 0, :2].clone())
+
+    print(f"[check] pinned table: {meta.pinned_table}; pinned physics terms: {meta.pinned_physics}", flush=True)
     obs, _ = rfs.reset()
     assert set(obs["policy"]) >= {"meta_ep_onehot", "meta_inner_reset", "meta_alpha"}
     print(f"[check] after reset: inner_idx={meta.inner_idx[:4].tolist()} alpha={meta.alpha[:4].tolist()} "
           f"inner_reset flag in obs={obs['policy']['meta_inner_reset'][:4, 0].tolist()}", flush=True)
     starts = [dict(t=0, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
-                   alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev))]
+                   alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=torch.zeros(N, dtype=torch.bool, device=dev), **phys())]
     noise_checks = []
     ok_base = [True]
     eps_snaps = []  # (meta-episode count, eps table) at noise checks (fixed noise)
@@ -98,7 +107,7 @@ def main():
         else:
             assert bool(reset.all()), "envs are expected to reset in lockstep"
             starts.append(dict(t=t + 1, idx=meta.inner_idx.clone(), xy=(obj.data.root_pos_w[:, :2] - origins[:, :2]).clone(), pin=(meta.pose[:, :2] - origins[:, :2]).clone(),
-                               alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=term.clone()))
+                               alpha=meta.alpha.clone(), base=meta.base_alpha.clone(), done=term.clone(), **phys()))
             assert float(obs["policy"]["meta_inner_reset"].min()) == 1.0, "inner_reset flag missing after reset"
             n_meta += int(bool((meta.inner_idx == 0).all()))
         if t % 50 == 7 and meta.noise.last_clean is not None:
@@ -152,6 +161,12 @@ def main():
         print(f"  start {k}: step {s['t']:4d}  attempt {int(s['idx'][0]) + 1}  done={bool(s['done'].any())}  "
               f"max |reset xy - pinned meta-start xy| = {dxy * 100:.2f} cm  max |base alpha - meta-start| = {dalpha:.3g}  |alpha - curriculum| = {dcur:.1e}  "
               f"alpha[:3]={[round(x, 3) for x in s['alpha'][:3].tolist()]}")
+        dphys = {key: (s[key] - starts[first][key]).abs().max().item() for key in ("table_z", "mass", "fric")}
+        print(f"           table z[:3]={[round(x, 4) for x in s['table_z'][:3].tolist()]}  mass[:3]="
+              f"{[round(x, 3) for x in s['mass'][:3].tolist()]}  fric[:3]={[round(x, 3) for x in s['fric'][:3, 0].tolist()]}  "
+              f"max |table z, mass, fric - meta-start| = {dphys['table_z']:.1e}, {dphys['mass']:.1e}, {dphys['fric']:.1e}")
+        if max(dphys.values()) > 1e-6:
+            print("   FAIL: table height / mass / friction changed within the meta-episode"); ok = False
         if dcur > 1e-6:
             print("   FAIL: attempt alpha does not follow the curriculum"); ok = False
         if k > 0:
@@ -167,6 +182,11 @@ def main():
                 moved = (s["xy"] - prev["xy"]).norm(dim=1).min().item()
                 if moved < 1e-4 or torch.equal(s["base"], prev["base"]):
                     print("   FAIL: new meta-episode did not resample pose/alpha"); ok = False
+                for key in ("table_z", "mass", "fric"):
+                    frac = ((s[key] - prev[key]).abs().reshape(N, -1).amax(1) > 1e-6).float().mean().item()
+                    print(f"           new meta-episode: {key} redrawn in {frac:.0%} of envs")
+                    if frac < 0.5:
+                        print(f"   FAIL: {key} not redrawn at the new meta-episode"); ok = False
     lens = [b["t"] - a["t"] for a, b in zip(starts[:-1], starts[1:])]
     print(f"  attempt lengths (policy steps): {lens}")
     if len(set(lens)) != 1:
