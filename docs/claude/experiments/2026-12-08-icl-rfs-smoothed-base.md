@@ -46,3 +46,29 @@ At rollout 0 it starts higher, but it learns more slowly and ends below the orig
 
 The bc loss holds at about 0.01. PPO 43929654 is queued on afterok.
 
+
+**PPO done (job 43929654, 300 rollouts). Metacube eval** (local, table pinned, base sees the noisy cloud, 1200 meta-episodes,
+`logs/eval/recurrent_cube/smoothed/`). It is compared with the noisy-base ICL on the original base, re-evaluated with the same code
+(`logs/eval/recurrent_cube/pinned/noisybase/`). Columns: success on attempts 1/2/3, mean steps to success, and the paired steps change
+from attempt 1 to attempt 3.
+
+| α | original base: succ | steps | Δ3 | smoothed base: succ | steps | Δ3 |
+|---|---|---|---|---|---|---|
+| ≤ .05 | .80/.78/.78 | 48/43/46 | −3.6 | .58/.57/.56 | 60/50/48 | −15.3 |
+| .075–.3 | .61/.60/.60 | 51/48/49 | −4.3 | .57/.59/.61 | 61/49/49 | −15.3 |
+| ≥ .5 | .13/.18/.17 | 66/55/53 | −13.4 | .25/.34/.35 | 77/52/53 | −33.2 |
+| all | .52/.53/.53 | 51/46/48 | −4.5±1.2 | .47/.51/.52 | 63/50/49 | −17.9±1.4 |
+
+The smoothed-base distill ckpt 150 reaches 0.25/0.24/0.23 overall, so PPO roughly doubles it.
+
+Takeaways:
+- **Speedup across attempts is about 4× larger** with the smoothed base. After attempt 1, it is as fast as the original-base
+  policy.
+- **About 2× the success at high α.** For α ≥ .5, success is .25 → .35 against .13 → .17.
+- **Worse at low α** (.58 against .80). This is inherited from the weaker flat teacher (.55 against .71 clean). Overall
+  success is about even by attempt 3.
+- **Attempt 1 is slow** (about 63 steps). The base hesitates when it cannot trust the cloud.
+- **For reference, the clean-base ICL** (base sees the clean cloud, which leaks the cube's location) reaches
+  .78/.84/.84 overall with the same eval.
+
+Plot: `logs/eval/recurrent_cube/smoothed/attempt_improvement_smoothed_vs_orig.png`.
