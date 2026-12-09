@@ -89,6 +89,7 @@ def main():
     plt.rcParams.update({"font.size": 10})
     off = np.linspace(-0.17, 0.17, len(pols))
     labels, ys = [], []
+    spans = []  # per group: [top y (header or first row), bottom y]
     steps = args.metric == "steps"
     hdr = "steps att1 / att3 / paired Δ" if steps else "att1 / att3 / any of 3"
     md = ["| condition | " + " | ".join(f"{lab} {hdr}" for _, lab, _ in pols) + " |",
@@ -96,13 +97,17 @@ def main():
     for i, row in enumerate(rows):
         y = n - 1 - i
         if row is None:
+            spans.append(None)  # gap between groups
             continue
         cond, lab = row
-        if cond is None:  # group header row: light green band across the plot and the label column
-            ax.axhspan(y - 0.5, y + 0.5, color=shade("#0E7A51", 0.14), zorder=0, lw=0)
-            ax.text(-0.01, y, lab, transform=ax.get_yaxis_transform(), ha="right", va="center",
-                    fontsize=10, fontweight="bold", color="#333")
+        if cond is None:  # group header: centred over the plot, starts a new "table"
+            ax.text(0.5, y, lab, transform=ax.get_yaxis_transform(), ha="center", va="center",
+                    fontsize=10.5, fontweight="bold", color="#333")
+            spans.append([y, y])
             continue
+        if not spans or spans[-1] is None:
+            spans.append([y, y])
+        spans[-1][1] = y
         labels.append(lab)
         ys.append(y)
         if len(ys) % 2 == 0:  # alternating row bands so each condition's markers read as one row
@@ -143,8 +148,17 @@ def main():
     else:
         ax.set_xlim(0, 1)
         ax.set_xlabel("success rate (any step of the attempt)")
-    ax.grid(axis="x", color="#e5e5e5", zorder=0.5)
-    ax.set_axisbelow(True)
+    # vertical grid lines only inside each group's condition rows (not through headers or gaps): separate tables
+    xlo, xhi = ax.get_xlim()
+    ticks = [t for t in ax.get_xticks() if xlo <= t <= xhi]
+    for sp in spans:
+        if sp is None:
+            continue
+        top, bot = sp
+        has_header = any(r is not None and r[0] is None and n - 1 - j == top for j, r in enumerate(rows))
+        y_top = top - 0.5 if has_header else top + 0.5
+        ax.vlines(ticks, bot - 0.5, y_top, color="#e5e5e5", lw=0.8, zorder=0.5)
+    ax.set_xlim(xlo, xhi)
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)
     ax.tick_params(axis="y", length=0)
