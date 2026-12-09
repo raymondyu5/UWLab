@@ -98,7 +98,8 @@ def main():
         if row is None:
             continue
         cond, lab = row
-        if cond is None:
+        if cond is None:  # group header row: light green band across the plot and the label column
+            ax.axhspan(y - 0.5, y + 0.5, color=shade("#0E7A51", 0.14), zorder=0, lw=0)
             ax.text(-0.01, y, lab, transform=ax.get_yaxis_transform(), ha="right", va="center",
                     fontsize=10, fontweight="bold", color="#333")
             continue
