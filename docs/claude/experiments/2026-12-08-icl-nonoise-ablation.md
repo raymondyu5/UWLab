@@ -49,3 +49,14 @@ Findings:
 Stats: paired first-success-step differences from the `traces__*_metacube_att{1,2,3}.npz` files.
 
 Plot: `logs/eval/recurrent_cube/nonoise/attempt_improvement_noise_vs_nonoise.png` (`scripts/eval/plot_attempt_improvement.py`).
+
+## Videos (2026-12-09)
+Recorded with warp on 32 envs, seed 1, table pinned, ckpt 300 (`logs/eval/recurrent_cube/videos_nonoise/`, raw tiled videos and json in
+`videos/`). Both use `make_attempt_compare_video.py --minimal`. Numbers are steps to first success on attempts 1/2/3.
+- `nonoise_attempts_clean_minimal.mp4`: clean cloud, envs 1/5/17/28, 60 steps. Each env solves every attempt in about the same
+  time: 26/24/25, 21/21/21, 21/21/20 and 20/20/20 steps.
+- `nonoise_attempts_noisy_minimal.mp4`: envs 28/9/2/3 at α .1/.2/.3/.5, 123 steps. α .1 succeeds (22/25/22). α .2, .3 and .5 fail all
+  3 attempts.
+
+The recording run's own stats (32 meta-episodes): nominal success .94/1.0/.97. With α in {.1, .2, .3, .5} success is .19/.16/.16, and the
+only successes are at α .1, plus single attempts of two envs at α .2.
