@@ -8,6 +8,7 @@ Usage: plot_sim2real.py --results <results.jsonl> --policy <tag>:<label>:<hex> .
 
 import argparse
 import json
+import os
 from collections import defaultdict
 
 import matplotlib
@@ -36,6 +37,14 @@ def shade(hex_color, f):
     return tuple(1 - f * (1 - c))
 
 
+def any_of_3(d, tag, cond):
+    """Fraction of meta-episodes solved in at least one attempt (from the per-attempt traces)."""
+    paths = [os.path.join(d, f"traces__{tag}__{cond}_att{k}.npz") for k in (1, 2, 3)]
+    if not all(os.path.exists(p) for p in paths):
+        return None
+    return float(np.any([np.load(p)["succ"].any(0) for p in paths], axis=0).mean())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
@@ -58,11 +67,11 @@ def main():
             rows.append((None, g))
         rows += items
     n = len(rows)
-    fig, ax = plt.subplots(figsize=(8.2, 0.34 * n + 1.2))
+    fig, ax = plt.subplots(figsize=(8.2, 0.27 * n + 1.2))
     plt.rcParams.update({"font.size": 10})
     off = np.linspace(-0.17, 0.17, len(pols))
     labels, ys = [], []
-    md = ["| condition | " + " | ".join(f"{lab} att1 / att3 / any-of-3" for _, lab, _ in pols) + " |",
+    md = ["| condition | " + " | ".join(f"{lab} att1 / att3 / any of 3" for _, lab, _ in pols) + " |",
           "|---|" + "---|" * len(pols)]
     for i, row in enumerate(rows):
         y = n - 1 - i
@@ -88,7 +97,8 @@ def main():
                        label=f"{plab}: attempt 1" if cond == "nominal" else None)
             ax.scatter([p3], [y + o], s=42, color=col, edgecolor="white", linewidth=1.5, zorder=3,
                        label=f"{plab}: attempt 3" if cond == "nominal" else None)
-            cells.append(f"{p1:.2f} / {p3:.2f}")
+            anyp = any_of_3(os.path.dirname(args.results), tag, cond)
+            cells.append(f"{p1:.2f} / {p3:.2f} / " + (f"{anyp:.2f}" if anyp is not None else "–"))
         md.append(f"| {lab} | " + " | ".join(cells) + " |")
     ax.set_yticks(ys, labels)
     ax.set_ylim(-0.7, n - 0.3)
