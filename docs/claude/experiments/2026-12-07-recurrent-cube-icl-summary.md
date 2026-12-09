@@ -178,3 +178,26 @@ Same recipe, base sees the noisy cloud. All rows evaluated with the noisy base e
   - `attempts_speedup_mild.mp4`: hand-picked typical speedups, envs 18/9/3/7.
   - All 32 meta-episodes, paired: attempt 2 − attempt 1 = −5.5 mean / −5 median steps (19 faster, 5 slower, n = 24);
     attempt 3 − attempt 1 = −9.4 / −5 (18 faster, 4 slower, n = 25). Success 27/26/27 of 32.
+
+## Caveat: table height and physics within meta-episodes (fixed 2026-12-09, commit 3f724fd)
+All ICL runs and evals listed above were made before this fix.
+
+**Table height.** It was redrawn at every reset (U[0, 0.05] m), including between attempts. Meanwhile the cube pose was
+pinned from attempt 1, including its height, so on attempts 2 and 3 the cube started up to 5 cm above or inside the
+table and settled during warmup. Measured effect in the eval traces:
+- the cube's start xy moved by a median of 1.3 mm from attempt 1, with a 95th percentile of 5 mm;
+- about 1% of attempts shifted by more than 1 cm, up to about 5 cm;
+- the resting height varied by up to ±5 cm.
+
+The effect was the same for every policy.
+
+**Mass and friction in training.** They followed the env's 800-step throttle, so they could be redrawn between attempts.
+In eval they were already drawn once per meta-episode (by the Perturber).
+
+**The fix** (`MetaEpisodeManager`, on by default):
+- the table height is pinned along with the cube;
+- mass and friction are redrawn only at meta-episode starts.
+
+`scripts/eval/check_meta_episodes.py` verifies both and passes (`logs/checks/meta_pin_table_physics.log`). The
+reference policies are being re-evaluated with the fix (`scripts/local/eval_pinned_refs.sh`, output in
+`logs/eval/recurrent_cube/pinned/`).
