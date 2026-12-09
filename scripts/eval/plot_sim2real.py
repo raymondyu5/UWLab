@@ -1,4 +1,5 @@
 """Sim-to-real proxy suite: success per condition, attempt 1 vs attempt 3, for each policy (dumbbell rows).
+Error bars: 1 SE (binomial for success; SE of the mean over successful episodes for steps).
 
 Reads results.jsonl from eval_rfs_robustness.py --meta_all (conditions named <cond>_att<k>, metric success_ever =
 success at any step of that attempt).
@@ -57,7 +58,8 @@ def steps_1_3(d, tag, cond):
         st.append(np.where(sc.any(0), sc.argmax(0) + 1, np.nan))
     both = np.isfinite(st[0]) & np.isfinite(st[1])
     dd = st[1][both] - st[0][both]
-    return np.nanmean(st[0]), np.nanmean(st[1]), dd.mean(), dd.std() / np.sqrt(max(len(dd), 1))
+    se = [np.nanstd(x) / np.sqrt(max(np.isfinite(x).sum(), 1)) for x in st]
+    return np.nanmean(st[0]), np.nanmean(st[1]), dd.mean(), dd.std() / np.sqrt(max(len(dd), 1)), se[0], se[1]
 
 
 def main():
@@ -115,8 +117,13 @@ def main():
                 if st is None:
                     cells.append("–")
                     continue
-                p1, p3, dm, dse = st
+                p1, p3, dm, dse, e1, e3 = st
+            else:
+                e1, e3 = np.sqrt(p1 * (1 - p1) / n1), np.sqrt(p3 * (1 - p3) / n3)
             ax.plot([p1, p3], [y + o, y + o], color=shade(col, 0.45), lw=2.2, zorder=1, solid_capstyle="round")
+            ax.errorbar([p1], [y + o], xerr=[e1], fmt="none", ecolor=shade(col, 0.45), elinewidth=1.2, capsize=2.5,
+                        zorder=2)
+            ax.errorbar([p3], [y + o], xerr=[e3], fmt="none", ecolor=col, elinewidth=1.2, capsize=2.5, zorder=3)
             ax.scatter([p1], [y + o], s=42, color=shade(col, 0.45), edgecolor="white", linewidth=1.5, zorder=2,
                        label=f"{plab}: attempt 1" if cond == "nominal" else None)
             ax.scatter([p3], [y + o], s=42, color=col, edgecolor="white", linewidth=1.5, zorder=3,
