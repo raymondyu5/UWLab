@@ -325,6 +325,9 @@ class RFSWrapper:
         out["policy"]["meta_inner_reset"] = m.inner_reset.float().unsqueeze(-1)
         out["policy"]["meta_alpha"] = m.alpha.unsqueeze(-1).clone()
         n, dev = self.num_envs, self.device
+        if self._ppo_history_buf is None:  # no PPO obs at all (e.g. evaluating the base policy alone): no memory keys
+            m.inner_reset.zero_()
+            return out
         out["policy"]["meta_proprio"] = self._ppo_history_buf[-1].clone()
         out["policy"]["meta_prev_action"] = (self._ppo_past_action_buf[-1].clone() if self._ppo_past_action_buf
                                              else torch.zeros(n, self.cfm_action_dim, device=dev))
