@@ -20,16 +20,16 @@ import numpy as np
 MILD = "pcview+pcdrop_0.5+pcoutlier_0.005+pcoffset_0.01+pclag_1+delay_1"
 HARD = "pcview+pcdrop_0.5+pcoutlier_0.01+pcoffset_0.03+pclag_2+delay_1+armgain_0.7+mass_2.5"
 ROWS = [
-    ("", [("nominal", "nominal (sim)")]),
-    ("point cloud", [("pcview", "camera view + occlusion"), ("pcdrop_0.5", "50% cube points dropped"),
+    ("Nominal (sim)", [("nominal", "no shift")]),
+    ("Point cloud", [("pcview", "camera view + occlusion"), ("pcdrop_0.5", "50% cube points dropped"),
                      ("pcdrop_0.2", "80% cube points dropped"), ("pcoutlier_0.005", "0.5% outliers"),
                      ("pcoutlier_0.02", "2% outliers"), ("pcoffset_0.02", "2 cm calibration offset"),
                      ("pcoffset_0.04", "4 cm calibration offset"), ("pclag_2", "200 ms cloud latency"),
                      ("pcstale_3", "3.3 Hz cloud rate")]),
-    ("dynamics", [("delay_1", "100 ms action latency"), ("delay_2", "200 ms action latency"),
+    ("Dynamics", [("delay_1", "100 ms action latency"), ("delay_2", "200 ms action latency"),
                   ("armgain_0.5", "arm gains x0.5"), ("handgain_0.5", "hand gains x0.5"),
                   ("mass_3", "cube mass x3"), ("fric_0.2", "friction 0.2")]),
-    ("combined", [(MILD, "realistic (mild)"), (HARD, "realistic (hard)")]),
+    ("Combined", [(MILD, "realistic (mild)"), (HARD, "realistic (hard)")]),
 ]
 
 
