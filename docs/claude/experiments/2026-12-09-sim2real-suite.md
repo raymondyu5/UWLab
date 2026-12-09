@@ -71,3 +71,28 @@ Output: `logs/eval/sim2real/main/` (results.jsonl, traces, pcrec for 4 envs, `si
   Most of the combined drop comes from the outliers and the offset.
 
 Caveat: the camera view is geometric (front-facing half plus ray occlusion by robot points), not a rendered depth image.
+
+### Steps to success, attempt 1 → 3 (`sim2real_steps.png`, `--metric steps`)
+
+| condition | ICL-RFS steps att1 / att3 / paired Δ | RFS steps att1 / att3 / paired Δ |
+|---|---|---|
+| nominal (sim) | 48 / 42 / -6.6±1.1 | 50 / 49 / -0.4±0.9 |
+| camera view + occlusion | 47 / 42 / -5.1±1.1 | 51 / 50 / -1.2±0.9 |
+| 50% cube points dropped | 47 / 40 / -6.2±1.0 | 49 / 51 / +1.8±1.0 |
+| 80% cube points dropped | 49 / 41 / -7.9±1.0 | 50 / 49 / -0.6±0.9 |
+| 0.5% outliers | 52 / 43 / -9.8±1.2 | 57 / 58 / +1.8±1.8 |
+| 2% outliers | 61 / 51 / -12.6±2.5 | 68 / 65 / -1.2±3.9 |
+| 2 cm calibration offset | 48 / 43 / -4.9±1.2 | 52 / 51 / -1.3±1.1 |
+| 4 cm calibration offset | 50 / 43 / -6.6±1.4 | 54 / 52 / -0.4±1.3 |
+| 200 ms cloud latency | 47 / 43 / -5.5±1.0 | 48 / 48 / +0.1±0.7 |
+| 3.3 Hz cloud rate | 49 / 42 / -7.8±1.1 | 48 / 49 / -0.1±0.7 |
+| 100 ms action latency | 50 / 44 / -6.7±1.0 | 50 / 50 / -0.3±0.7 |
+| 200 ms action latency | 52 / 47 / -7.0±1.0 | 55 / 55 / +1.0±0.8 |
+| arm gains x0.5 | 47 / 43 / -5.5±1.0 | 49 / 49 / +0.2±0.6 |
+| hand gains x0.5 | 47 / 42 / -5.2±1.0 | 50 / 52 / +1.2±1.0 |
+| cube mass x3 | 48 / 42 / -7.6±1.1 | 52 / 52 / +0.0±1.1 |
+| friction 0.2 | 48 / 43 / -5.0±1.2 | 50 / 50 / -0.1±1.0 |
+| realistic (mild) | 54 / 46 / -9.7±1.3 | 59 / 59 / +1.2±1.6 |
+| realistic (hard) | 61 / 50 / -11.4±1.7 | 65 / 62 / -4.0±2.4 |
+
+- ICL-RFS gets 5–13 steps faster from attempt 1 to attempt 3 in every condition (paired). The gain is largest where attempt 1 is hardest: outliers −10 to −13, the combined conditions −10 to −11. RFS stays flat (within about ±2, except −4±2 in the hard combined condition).

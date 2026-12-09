@@ -45,12 +45,28 @@ def any_of_3(d, tag, cond):
     return float(np.any([np.load(p)["succ"].any(0) for p in paths], axis=0).mean())
 
 
+def steps_1_3(d, tag, cond):
+    """Mean steps to first success on attempts 1 and 3 (each over its successful episodes), and the paired change
+    att3 - att1 over meta-episodes successful in both, with its SE."""
+    paths = [os.path.join(d, f"traces__{tag}__{cond}_att{k}.npz") for k in (1, 3)]
+    if not all(os.path.exists(p) for p in paths):
+        return None
+    st = []
+    for p in paths:
+        sc = np.load(p)["succ"]
+        st.append(np.where(sc.any(0), sc.argmax(0) + 1, np.nan))
+    both = np.isfinite(st[0]) & np.isfinite(st[1])
+    dd = st[1][both] - st[0][both]
+    return np.nanmean(st[0]), np.nanmean(st[1]), dd.mean(), dd.std() / np.sqrt(max(len(dd), 1))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", required=True)
     ap.add_argument("--policy", action="append", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--table", default=None)
+    ap.add_argument("--metric", default="success", choices=["success", "steps"])
     args = ap.parse_args()
     res = defaultdict(dict)  # (policy, cond) -> {att: (p, n)}
     for line in open(args.results):
@@ -71,7 +87,9 @@ def main():
     plt.rcParams.update({"font.size": 10})
     off = np.linspace(-0.17, 0.17, len(pols))
     labels, ys = [], []
-    md = ["| condition | " + " | ".join(f"{lab} att1 / att3 / any of 3" for _, lab, _ in pols) + " |",
+    steps = args.metric == "steps"
+    hdr = "steps att1 / att3 / paired Δ" if steps else "att1 / att3 / any of 3"
+    md = ["| condition | " + " | ".join(f"{lab} {hdr}" for _, lab, _ in pols) + " |",
           "|---|" + "---|" * len(pols)]
     for i, row in enumerate(rows):
         y = n - 1 - i
@@ -92,18 +110,30 @@ def main():
                 continue
             p1, n1 = d[1]
             p3, n3 = d[3]
+            if steps:
+                st = steps_1_3(os.path.dirname(args.results), tag, cond)
+                if st is None:
+                    cells.append("–")
+                    continue
+                p1, p3, dm, dse = st
             ax.plot([p1, p3], [y + o, y + o], color=shade(col, 0.45), lw=2.2, zorder=1, solid_capstyle="round")
             ax.scatter([p1], [y + o], s=42, color=shade(col, 0.45), edgecolor="white", linewidth=1.5, zorder=2,
                        label=f"{plab}: attempt 1" if cond == "nominal" else None)
             ax.scatter([p3], [y + o], s=42, color=col, edgecolor="white", linewidth=1.5, zorder=3,
                        label=f"{plab}: attempt 3" if cond == "nominal" else None)
-            anyp = any_of_3(os.path.dirname(args.results), tag, cond)
-            cells.append(f"{p1:.2f} / {p3:.2f} / " + (f"{anyp:.2f}" if anyp is not None else "–"))
+            if steps:
+                cells.append(f"{p1:.0f} / {p3:.0f} / {dm:+.1f}±{dse:.1f}")
+            else:
+                anyp = any_of_3(os.path.dirname(args.results), tag, cond)
+                cells.append(f"{p1:.2f} / {p3:.2f} / " + (f"{anyp:.2f}" if anyp is not None else "–"))
         md.append(f"| {lab} | " + " | ".join(cells) + " |")
     ax.set_yticks(ys, labels)
     ax.set_ylim(-0.7, n - 0.3)
-    ax.set_xlim(0, 1)
-    ax.set_xlabel("success rate (any step of the attempt)")
+    if steps:
+        ax.set_xlabel("steps to success (mean over successful episodes; lower = faster)")
+    else:
+        ax.set_xlim(0, 1)
+        ax.set_xlabel("success rate (any step of the attempt)")
     ax.grid(axis="x", color="#e5e5e5")
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)
