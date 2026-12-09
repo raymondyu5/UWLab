@@ -156,3 +156,19 @@ Caveat: the camera view is geometric (front-facing half plus ray occlusion by ro
   (.84 against .77 in the hard combined condition).
 - **Net result:** cube-noise training buys in-context adaptation at the cost of first-attempt quality on clean or realistic clouds.
   On this suite, adaptation only pays off once the shift is severe.
+
+## Videos: realistic (hard) (2026-12-09)
+Recorded with `scripts/local/videos_sim2real_hard.sh`: 32 envs, seed 1, warp, one Isaac process at a time; the base run was redone after the
+wrapper fix in 1754d9c. Output is in `logs/eval/sim2real/videos_hard/{icl,nonoise,base,rfs}/` and the cut videos are `hard_*_attempts.mp4`.
+Success on attempts 1/2/3, over 32 meta-episodes:
+
+| Policy | Attempts 1/2/3 |
+|---|---|
+| ICL (noise-trained) | .44/.63/.50 |
+| ICL (no noise) | .50/.41/.56 |
+| RFS | .56/.50/.47 |
+| Base alone | 0/.03/.03 |
+
+- The two ICL runs have identical scenes (envs 31/9/6/20), so the same rows in their videos show the same cubes.
+- RFS and base drew different scenes.
+- Base alone succeeds only twice in 96 attempts, so the residual and steering are what make the policies robust to this shift.
