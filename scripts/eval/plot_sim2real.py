@@ -104,6 +104,8 @@ def main():
             continue
         labels.append(lab)
         ys.append(y)
+        if len(ys) % 2 == 0:  # alternating row bands so each condition's markers read as one row
+            ax.axhspan(y - 0.5, y + 0.5, color="#f2f2f2", zorder=0, lw=0)
         cells = []
         for (tag, plab, col), o in zip(pols, off):
             d = res.get((tag, cond))
@@ -140,7 +142,8 @@ def main():
     else:
         ax.set_xlim(0, 1)
         ax.set_xlabel("success rate (any step of the attempt)")
-    ax.grid(axis="x", color="#e5e5e5")
+    ax.grid(axis="x", color="#e5e5e5", zorder=0.5)
+    ax.set_axisbelow(True)
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)
     ax.tick_params(axis="y", length=0)
