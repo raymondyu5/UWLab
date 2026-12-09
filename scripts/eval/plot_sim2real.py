@@ -1,4 +1,4 @@
-"""Sim-to-real proxy suite: success per condition, attempt 1 vs attempt 3, for each policy (dumbbell rows).
+"""Sim-to-real proxy suite: success per condition, attempt 1 vs attempt 3, for each policy (light / dark markers).
 Error bars: 1 SE (binomial for success; SE of the mean over successful episodes for steps).
 
 Reads results.jsonl from eval_rfs_robustness.py --meta_all (conditions named <cond>_att<k>, metric success_ever =
@@ -120,7 +120,6 @@ def main():
                 p1, p3, dm, dse, e1, e3 = st
             else:
                 e1, e3 = np.sqrt(p1 * (1 - p1) / n1), np.sqrt(p3 * (1 - p3) / n3)
-            ax.plot([p1, p3], [y + o, y + o], color=shade(col, 0.45), lw=2.2, zorder=1, solid_capstyle="round")
             ax.errorbar([p1], [y + o], xerr=[e1], fmt="none", ecolor=shade(col, 0.45), elinewidth=1.2, capsize=2.5,
                         zorder=2)
             ax.errorbar([p3], [y + o], xerr=[e3], fmt="none", ecolor=col, elinewidth=1.2, capsize=2.5, zorder=3)
