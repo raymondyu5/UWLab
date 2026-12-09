@@ -37,7 +37,15 @@ class PcArtifacts:
         self._held = None
         self._step = 0
         self._prev_len = None
-        self.stats = {}
+        self._sums, self._cnt = {}, 0
+
+    @property
+    def stats(self) -> dict:
+        """Means over all observation calls since configure(): cube points before/after, occluded fraction."""
+        return {k: v / max(self._cnt, 1) for k, v in self._sums.items()}
+
+    def _acc(self, k, v):
+        self._sums[k] = self._sums.get(k, 0.0) + float(v)
 
     @property
     def active(self) -> bool:
@@ -46,6 +54,7 @@ class PcArtifacts:
     def configure(self, mods: dict[str, float]):
         self.mods = dict(mods)
         self._hist, self._held, self._step, self._prev_len = None, None, 0, None
+        self._sums, self._cnt = {}, 0
         self.offset.zero_()
 
     def resample_offset(self):
@@ -64,8 +73,9 @@ class PcArtifacts:
             keep &= self._visible(pc, mask)
         if "drop" in self.mods:
             keep &= torch.rand_like(mask, dtype=pc.dtype) < self.mods["drop"]
-        self.stats["cube_pts"] = mask.sum(1).float().mean().item()
-        self.stats["cube_pts_kept"] = keep.sum(1).float().mean().item()
+        self._cnt += 1
+        self._acc("cube_pts", mask.sum(1).float().mean().item())
+        self._acc("cube_pts_kept", keep.sum(1).float().mean().item())
         if "view" in self.mods or "drop" in self.mods:
             pc, mask = self._refill(pc, mask, keep)
         if self.mods.get("offset", 0.0) > 0:
@@ -112,7 +122,7 @@ class PcArtifacts:
             occluded[s:e] = hit.any(-1)
         occ_full = torch.zeros_like(mask)
         occ_full.scatter_(1, order, occluded & valid)
-        self.stats["occluded_frac"] = (occ_full.sum(1).float() / cnt[:, 0]).mean().item()
+        self._acc("occluded_frac", (occ_full.sum(1).float() / cnt[:, 0]).mean().item())
         return vis & ~occ_full
 
     def _refill(self, pc, mask, keep):
