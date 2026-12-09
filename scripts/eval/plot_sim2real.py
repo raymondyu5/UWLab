@@ -162,7 +162,7 @@ def main():
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)
     ax.tick_params(axis="y", length=0)
-    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0.0, 1.0), ncol=2, fontsize=9)
+    ax.legend(frameon=False, loc="lower left", bbox_to_anchor=(0.0, 1.0), ncol=len(pols), fontsize=9)  # one column per policy
     fig.tight_layout()
     fig.savefig(args.out, dpi=160)
     print("wrote", args.out)
