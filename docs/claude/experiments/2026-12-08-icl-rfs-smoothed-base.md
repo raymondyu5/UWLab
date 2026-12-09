@@ -28,4 +28,21 @@ Script: `scripts/cluster/train_icl_smoothed.sbatch` (STAGE=flat|distill|ppo), ch
   distill 43929653 and ppo 43929654 (afterok chain, 24 h each; they start after maintenance).
 
 ## Results
-(pending)
+**flat (done, 6.3 h).** Periodic eval on a clean cloud with 4096 episodes; success last/ever:
+
+| rollout | smoothed base | original base (for reference) |
+|---|---|---|
+| 0 | .075 / .10 | .022 |
+| 50 | .16 / .21 | .15 |
+| 100 | .37 / .43 | .52 |
+| 150 | .55 / .65 | .71 |
+
+At rollout 0 it starts higher, but it learns more slowly and ends below the original flat run. The ckpt 150 teacher is about 0.16 weaker.
+
+**distill (running, rollout 109/150 as of Dec 8 21:45, about 2.6 min per rollout).** Training-rollout success with noisy α ~ U[0,1]:
+- att1 stays flat at about 0.15–0.22. At α < 0.05 it is noisy, around 0.2–0.6.
+- att2 rises from 0.19 to about 0.26, and att3 from 0.18 to about 0.32.
+- So the memory is learning the attempt speedup during distillation.
+
+The bc loss holds at about 0.01. PPO 43929654 is queued on afterok.
+
