@@ -193,3 +193,24 @@ fraction solved within 3 attempts:
 - On attempt 1, no-noise ICL is better or equal at every s. Within 3 attempts it is better or equal everywhere (its retries are more diverse).
 - Steps: noise-trained ICL improves by 5–15 steps from att1 to att3 at every s. No-noise ICL starts much faster (28–39 steps at s ≤ .25), but the
   speed advantage disappears at s ≥ .5. At s ≥ .75 noise-trained ICL's att3 is the fastest of all (50 vs 54–62).
+
+## Final flat RFS ckpt 700 (2026-12-09, tillicum 603728 suite, 603727_3 sweep)
+ckpt 700 was trained for 573M env steps; ICL used 492M (ckpt 150's 123M + distill 123M + PPO 246M). Results are in `logs/eval/sim2real/rfs700/`
+and `severity/p3/`, with plots in `combined/sim2real4{,_steps}.png` and `severity/severity4.png`. Success on att1 / att3 / any of 3:
+
+| Condition | RFS ckpt 700 |
+|---|---|
+| no shift | 1.00 / 1.00 / 1.00 |
+| single PC/dynamics shifts (except outliers and offset) | .98–1.00 |
+| 0.5% outliers | .90 / .88 / .97 |
+| 2% outliers | .40 / .38 / .60 |
+| 4 cm offset | .79 / .81 / .93 |
+| mild | .87 / .90 / .98 |
+| hard | .59 / .58 / .82 |
+
+- Steps: about 25 at no shift and 54 → 55 on hard. Its paired Δ is about 0 or positive everywhere, so there is no speedup across attempts.
+- Severity sweep: ckpt 700 is about the same as or slightly better than no-noise ICL at every s, on success, steps and throughput.
+- Noise-trained ICL's attempt 3 beats it only at s ≥ 1 on throughput (11.5 vs 10.3 at s = 1, 11.0 vs 8.5 at s = 1.25) and at s = 1.25–1.5 on
+  success (.55 vs .49, .37 vs .31).
+- A compute-matched flat policy is a stronger single-shot baseline than either ICL. Noise-trained ICL's adaptation only pays off beyond the hard
+  level.
