@@ -1,0 +1,91 @@
+"""Real-robot safety proxies for the Franka + LEAP cube task (eval only; does not change the physics).
+
+On hardware the failure modes are that the arm moves too fast (Franka velocity/acceleration reflexes, lab safety
+limits) and that the hand presses too hard into the table. The sim measures neither, so this module samples, at every
+physics substep (60 Hz), and keeps the per-env peak since the last pop():
+
+  qd_frac       max over arm joints of |joint velocity| / Panda hardware limit
+  qdd_frac      max over arm joints of |joint acceleration| / Panda hardware limit (finite difference at 60 Hz)
+  ee_v          end-effector (panda_link7 + 10.7 cm tool offset) linear speed, m/s
+  f_hand_table  max contact-force norm between any hand link and the table block, N
+  f_arm_table   same for the arm links, N
+
+add_safety_sensors(scene_cfg) must run before gym.make; SafetyMonitor(isaac_env) hooks scene.update afterwards.
+The contact forces are read straight from the PhysX views, so they are sampled every substep even when the
+fast-substep patch skips the regular sensor updates.
+"""
+
+from __future__ import annotations
+
+import torch
+
+ARM_QD_HW = [2.175, 2.175, 2.175, 2.175, 2.61, 2.61, 2.61]  # rad/s, Panda datasheet
+ARM_QDD_HW = [15.0, 7.5, 10.0, 12.5, 15.0, 20.0, 20.0]     # rad/s^2, Panda datasheet
+EE_BODY, EE_OFFSET = "panda_link7", (0.0, 0.0, 0.107)
+SAFETY_KEYS = ("qd_frac", "qdd_frac", "ee_v", "f_hand_table", "f_arm_table")
+SENSORS = {"safety_hand_table": "{ENV_REGEX_NS}/Robot/right_hand/.*",
+           "safety_arm_table": "{ENV_REGEX_NS}/Robot/panda_link.*"}
+TABLE_PRIM = "{ENV_REGEX_NS}/TableBlock"
+
+
+def add_safety_sensors(scene_cfg) -> None:
+    from isaaclab.sensors.contact_sensor import ContactSensorCfg
+    for name, path in SENSORS.items():
+        setattr(scene_cfg, name, ContactSensorCfg(prim_path=path, update_period=0.0, history_length=0,
+                                                  filter_prim_paths_expr=[TABLE_PRIM], debug_vis=False))
+
+
+class SafetyMonitor:
+    def __init__(self, isaac_env):
+        from isaaclab.utils.math import quat_apply
+        self._quat_apply = quat_apply
+        self.env = isaac_env
+        self.n = isaac_env.num_envs
+        dev = isaac_env.device
+        self.robot = isaac_env.scene["robot"]
+        self.arm_ids, _ = self.robot.find_joints("panda_joint.*")
+        self.ee_id = self.robot.find_bodies(EE_BODY)[0][0]
+        self.offset = torch.tensor(EE_OFFSET, device=dev).expand(self.n, 3)
+        self.qd_hw = torch.tensor(ARM_QD_HW, device=dev)
+        self.qdd_hw = torch.tensor(ARM_QDD_HW, device=dev)
+        self.sensors = [isaac_env.scene[k] for k in SENSORS]
+        self.peak = torch.zeros(self.n, len(SAFETY_KEYS), device=dev)
+        self.prev_qd = None
+        orig = isaac_env.scene.update
+
+        def update(dt, _orig=orig):
+            _orig(dt)
+            self._sample(dt)
+
+        isaac_env.scene.update = update
+
+    def _force(self, sensor, dt):
+        fm = sensor.contact_physx_view.get_contact_force_matrix(dt)  # (N * bodies, filters, 3)
+        return fm.reshape(self.n, -1, 3).norm(dim=-1).amax(1)
+
+    def _sample(self, dt):
+        d = self.robot.data
+        qd = d.joint_vel[:, self.arm_ids]
+        qd_frac = (qd.abs() / self.qd_hw).amax(1)
+        # own finite difference (joint_acc's lazy buffer is not refreshed every substep); first sample after a
+        # pop() has no previous velocity
+        qdd_frac = torch.zeros_like(qd_frac) if self.prev_qd is None else \
+            ((qd - self.prev_qd).abs() / dt / self.qdd_hw).amax(1)
+        self.prev_qd = qd.clone()
+        q = d.body_quat_w[:, self.ee_id]
+        w = d.body_ang_vel_w[:, self.ee_id]
+        v = d.body_lin_vel_w[:, self.ee_id] + torch.cross(w, self._quat_apply(q, self.offset), dim=-1)
+        cur = torch.stack([qd_frac, qdd_frac, v.norm(dim=-1)] + [self._force(s, dt) for s in self.sensors], 1)
+        torch.maximum(self.peak, cur, out=self.peak)
+
+    def pop(self, discard: torch.Tensor | None = None) -> torch.Tensor:
+        """Peaks since the last pop (N, 5). Envs in `discard` (bool mask) get NaN: their window held a reset."""
+        p = self.peak.clone()
+        if discard is not None:
+            p[discard] = float("nan")
+        self.peak.zero_()
+        return p
+
+    def forget_velocity(self):
+        """Call after a reset: the next acceleration sample would difference across the teleport."""
+        self.prev_qd = None

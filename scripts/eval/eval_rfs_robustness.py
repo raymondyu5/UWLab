@@ -124,6 +124,7 @@ from meta_episode import MetaEpisodeManager, PcNoise  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pc_artifacts import PcArtifacts  # noqa: E402
+from safety import SafetyMonitor, add_safety_sensors  # noqa: E402
 from robustness_metrics import episode_metrics, summarize  # noqa: E402
 
 _UWLAB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -374,6 +375,7 @@ def contact_any(isaac_env):
 
 _VIEWPORTS = []
 _FRAME_SUCC = []
+_SAFETY = None
 
 
 def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, reset=True, obs_np=None):
@@ -401,6 +403,9 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, res
     prev_len = isaac_env.episode_length_buf.clone()
     keys = ("succ", "grasped", "contact", "alive", "zrel", "d_palm", "d_hand", "cube_xy", "jump", "env_reset")
     tr = {k: [] for k in keys}
+    tr["safety"] = []  # (N, len(SAFETY_KEYS)) per-step peaks over the step's physics substeps (NaN: step held a reset)
+    _SAFETY.pop()
+    _SAFETY.forget_velocity()  # the reset/warmup before this attempt is not measured
     for t in range(steps):
         m = isaac_env.metrics.get_metrics_tensors()
         pos = obj.data.root_pos_w
@@ -450,7 +455,9 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, res
             else:
                 rgb = rgb[0]
             frames_out.append(rgb.copy())
-        done |= (term | trunc).to(dev)
+        ended = (term | trunc).to(dev)
+        tr["safety"].append(_SAFETY.pop(discard=ended | done))
+        done |= ended
         if bool(done.all()):
             break
     pert._clear_push()
@@ -486,6 +493,7 @@ def main():
     env_cfg.events.randomize_object_material = None  # sampled by Perturber instead
     env_cfg.events.randomize_object_mass = None
     env_cfg.events.log_object_mass = None
+    add_safety_sensors(env_cfg.scene)  # table-contact sensors for the safety proxies (scripts/eval/safety.py)
     env = gym.make(task_id, cfg=env_cfg)
 
     policies = [p.strip() for p in args_cli.policies.split(",") if p.strip()]
@@ -499,7 +507,8 @@ def main():
         noise_dims=parse_dims(rfs_cfg["noise_dims"]), residual_dims=parse_dims(rfs_cfg.get("residual_dims") or ""),
         asymmetric_ac=asym)
     isaac_env = rfs_env.env.unwrapped
-    global _VIEWPORTS
+    global _VIEWPORTS, _SAFETY
+    _SAFETY = SafetyMonitor(isaac_env)
     _VW, _VH = (int(x) for x in args_cli.video_res.split("x"))
     if WARP_VIDEO:  # Warp ray-traced views of envs 0..K-1 (no RTX needed, e.g. H200)
         from uwlab.render.warp_viewport import WarpViewport, WarpViewportCfg
