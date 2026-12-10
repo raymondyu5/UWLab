@@ -56,6 +56,7 @@ from speed_args import add_speed_args, apply_speed_overrides  # noqa: E402
 parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
 parser.add_argument("--eval_cfg", type=str, required=True)
 parser.add_argument("--rfs_cfg", type=str, default="configs/rl/arm_rfs_joint_cfg.yaml")
+parser.add_argument("--diffusion_path", type=str, default=None, help="Override the eval cfg's base policy path.")
 parser.add_argument("--policies", type=str, required=True, help="Comma list of PPO .zip paths and/or 'base'.")
 parser.add_argument("--conditions", type=str, default="nominal")
 parser.add_argument("--num_envs", type=int, default=512)
@@ -535,7 +536,7 @@ def main():
     use_meta = any(recurrent.values()) or any(c.startswith("metacube") for c in conds) or args_cli.meta_all
     asym = (True if any(recurrent.values()) else resolve_asymmetric_ac(False, rfs_cfg, ckpts[0])) if ckpts else False
     rfs_env = RFSWrapper.from_cfg(
-        env, diffusion_path=eval_cfg["diffusion_path"], rfs_cfg=rfs_cfg, gamma=ppo_cfg["gamma"],
+        env, diffusion_path=args_cli.diffusion_path or eval_cfg["diffusion_path"], rfs_cfg=rfs_cfg, gamma=ppo_cfg["gamma"],
         noise_dims=parse_dims(rfs_cfg["noise_dims"]), residual_dims=parse_dims(rfs_cfg.get("residual_dims") or ""),
         asymmetric_ac=asym)
     isaac_env = rfs_env.env.unwrapped
