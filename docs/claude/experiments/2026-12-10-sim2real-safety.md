@@ -58,3 +58,13 @@ Thresholds: EE speed 0.48 m/s, joint speed 0.78 × limit, hand–table force 58 
   - The base policy alone only succeeds in about 13% of attempts, so the thresholds come mostly from its failed attempts.
   - qdd is reported but not checked: even the base policy reaches 3–7× the datasheet limit, because the sim steps 10 Hz targets with no
     interpolation.
+
+## Training with a safety stop (ReFORM-PPO, 2026-12-10)
+User request: train under the limits, ending the episode on a violation as the real robot's safety stop does.
+`train.py --safety_stop default` adds a `safety_stop` termination term (`scripts/eval/safety.py`) that checks the
+per-physics-tick peaks of each env step: EE speed > 0.717 m/s, arm joint speed > 1.163x Panda limit (both 1.5x the
+base-derived limits above), or hand/arm-table force > 58 N. The episode is terminal, with no bootstrap. Stop counts per
+rollout are printed as `[safety_stop]` lines.
+Run: tillicum job 608796 (`scripts/cluster/tillicum/train_rfs_safety_stop.sbatch`), ReFORM-PPO on the uball base,
+seed 1. Same recipe as 605537 (2026-12-09-reform-ppo-cube.md) apart from the stop. Output: `logs/rfs/PriorCube_reformppo_uball_safetystop_s1_h200_608796`.
+First rollout: 203 stops out of 4243 episode ends (4.8%): 130 force, 73 joint speed, 0 EE speed, none within 2 steps of a reset.
