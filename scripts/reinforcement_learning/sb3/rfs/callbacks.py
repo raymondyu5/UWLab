@@ -92,3 +92,42 @@ class WandbOutputFormat(KVWriter):
 
     def close(self):
         pass
+
+
+class WandbSafetyStopCallback(BaseCallback):
+    """Logs the safety-stop rate per rollout (train.py --safety_stop): stops / episode ends, and which limit fired."""
+
+    def __init__(self, isaac_env, verbose=0):
+        super().__init__(verbose)
+        self._isaac_env = isaac_env.unwrapped
+        self._ends = 0
+
+    def _counts(self):
+        mon = getattr(self._isaac_env, "_safety_stop_monitor", None)
+        return None if mon is None else mon.counts
+
+    def _on_rollout_start(self) -> None:
+        self._ends = 0
+        c = self._counts()
+        if c is not None:
+            c.zero_()
+
+    def _on_step(self) -> bool:
+        dones = self.locals.get("dones")
+        if dones is not None:
+            self._ends += int(dones.sum())
+        return True
+
+    def _on_rollout_end(self) -> None:
+        c = self._counts()
+        if c is None:
+            return
+        stops, ee, qd, force, early = c.tolist()
+        n = max(self._ends, 1)
+        print(f"[safety_stop] rollout: {self._ends} episode ends, {stops:.0f} stops (ee_v {ee:.0f}, qd {qd:.0f}, "
+              f"force {force:.0f}; within 2 steps of reset {early:.0f})", flush=True)
+        if wandb.run is None:
+            return
+        wandb.log({"safety/stop_frac": stops / n, "safety/stop_by_ee_v": ee / n, "safety/stop_by_qd": qd / n,
+                   "safety/stop_by_force": force / n, "safety/stop_early": early / n,
+                   "safety/episode_ends": self._ends}, step=self.num_timesteps)

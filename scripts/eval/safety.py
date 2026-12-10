@@ -92,3 +92,42 @@ class SafetyMonitor:
     def forget_velocity(self):
         """Call after a reset: the next acceleration sample would difference across the teleport."""
         self.prev_qd = None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Training-time safety stop: end the episode (terminal, no bootstrap) when a limit is exceeded, like the real robot's
+# safety stop. Defaults = 1.5x the base-policy limits from the safety eval (docs/claude/experiments/
+# 2026-12-10-sim2real-safety.md: ee_v 0.478 m/s, qd_frac 0.775) and the 58 N table-force limit itself.
+
+SAFETY_STOP_DEFAULTS = {"ee_v": 0.717, "qd_frac": 1.163, "force": 58.0}
+STOP_CAUSES = ("ee_v", "qd_frac", "force")
+
+
+def add_safety_stop(env_cfg, ee_v: float, qd_frac: float, force: float) -> None:
+    """Before gym.make: contact reporting on the table + a `safety_stop` termination term."""
+    from isaaclab.managers import TerminationTermCfg as DoneTerm
+    add_safety_sensors(env_cfg.scene)
+    env_cfg.terminations.safety_stop = DoneTerm(
+        func=safety_stop, params={"ee_v": ee_v, "qd_frac": qd_frac, "force": force})
+
+
+def safety_stop(env, ee_v: float, qd_frac: float, force: float) -> torch.Tensor:
+    """Termination term: peaks over this env step's physics substeps (sampled every substep) vs the limits.
+    The monitor is built lazily on the first call (the PhysX view needs the running sim). Keeps counters for logging
+    in `monitor.counts`: [stops, by ee_v, by qd_frac, by force, stops within the first 2 steps of an episode]."""
+    mon = getattr(env, "_safety_stop_monitor", None)
+    if mon is None:
+        mon = env._safety_stop_monitor = SafetyMonitor(env)
+        mon.counts = torch.zeros(5, device=env.device)
+        return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)  # nothing sampled yet
+    p = mon.pop()
+    cause = torch.stack([p[:, 2] > ee_v, p[:, 0] > qd_frac, torch.maximum(p[:, 3], p[:, 4]) > force], 1)
+    stop = cause.any(1)
+    early = stop & (env.episode_length_buf <= 2)
+    mon.counts += torch.cat([stop.sum().view(1), cause.sum(0), early.sum().view(1)]).float()
+    return stop
+
+
+def safety_stop_counts(isaac_env) -> torch.Tensor | None:
+    mon = getattr(isaac_env, "_safety_stop_monitor", None)
+    return None if mon is None else mon.counts

@@ -84,6 +84,10 @@ parser.add_argument("--meta_episodes", type=int, default=0,
 parser.add_argument("--cube_noise", type=str, default=None,
                     help="'lo:hi': per-meta-episode point-cloud noise level a ~ U[lo, hi] on the object's points only, "
                          "x' = (1-a) x + a N(0, I). Needs --meta_episodes.")
+parser.add_argument("--safety_stop", type=str, default=None,
+                    help="End episodes (terminal) on a safety-limit violation, like the real robot's safety stop: "
+                         "'default' (1.5x base-policy limits: EE 0.717 m/s, arm qd 1.163x Panda limit, table force 58 N) "
+                         "or 'ee_v,qd_frac,force'. See scripts/eval/safety.py.")
 parser.add_argument("--total_timesteps", type=int, default=600_000_000)
 parser.add_argument("--per_episode_noise", action="store_true", default=False,
                     help="Resample the cube noise level at every episode (attempt), not once per meta-episode.")
@@ -167,7 +171,7 @@ import uwlab_tasks  # noqa: F401
 from wrapper import RFSWrapper, parse_dims as _parse_dims
 from gpu_vec_env import GpuSb3VecEnvWrapper
 from eval_callback import RFSEvalCallback
-from callbacks import WandbNoisePredCallback, WandbRewardTermCallback, WandbOutputFormat
+from callbacks import WandbNoisePredCallback, WandbRewardTermCallback, WandbOutputFormat, WandbSafetyStopCallback
 from asymmetric_policy import AsymmetricActorCriticPolicy
 from regularized_ppo import RegularizedPPO
 from real_dataset import RealDatasetLoader
@@ -291,6 +295,14 @@ def main():
     external_warmup = rfs_cfg.get("num_warmup_steps", 0)
     # setup_horizon() already adds internal_warmup to episode_length_s, so only extend by external.
     env_cfg.episode_length_s += external_warmup * env_cfg.decimation * env_cfg.sim.dt
+
+    if args_cli.safety_stop:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../eval"))
+        from safety import SAFETY_STOP_DEFAULTS, add_safety_stop
+        lim = dict(SAFETY_STOP_DEFAULTS) if args_cli.safety_stop == "default" else \
+            dict(zip(("ee_v", "qd_frac", "force"), map(float, args_cli.safety_stop.split(","))))
+        add_safety_stop(env_cfg, **lim)
+        print(f"[train] safety stop: {lim}")
 
     dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
 
@@ -495,6 +507,8 @@ def main():
     noise_pred_cb = WandbNoisePredCallback(rfs_env)
 
     callbacks = [reward_term_cb, noise_pred_cb]
+    if args_cli.safety_stop:
+        callbacks.append(WandbSafetyStopCallback(env))
     if is_rank0:
         if meta is not None:
             # RFSEvalCallback resets the env (would break meta-episodes / LSTM state): log from training rollouts instead
