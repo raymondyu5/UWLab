@@ -1,7 +1,7 @@
 """Severity sweep of the 'realistic (hard)' sim2real combination (scripts/cluster/*/eval_sim2real_severity.sbatch).
 
 x = severity s (0 = no shift, 1 = 'realistic (hard)'); one line per (policy, attempt): attempt 1 light dashed, attempt 3
-dark solid, +-1 SE bands. Panels: success per attempt, steps to success (successful episodes).
+dark solid, +-1 SE bands. Panels: success per attempt, steps to success (successful episodes), throughput = 1000 * success / steps.
 
 Usage: plot_severity.py --dir logs/eval/sim2real/severity --policy p0:"ICL (noise-trained)":#124690 ... --out sev.png
 """
@@ -49,11 +49,12 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.6))
     rows = []
     for spec in args.policy:
         sub, lab, col = spec.split(":")
-        xs, S = [], {k: [] for k in ("s1", "s3", "any", "t1", "t3", "se1", "se3", "seany", "set1", "set3")}
+        xs, S = [], {k: [] for k in ("s1", "s3", "any", "t1", "t3", "se1", "se3", "seany", "set1", "set3",
+                                     "r1", "r3", "ser1", "ser3")}
         for s, cond in LEVELS.items():
             st = load(os.path.join(args.dir, sub), cond)
             if st is None:
@@ -68,18 +69,23 @@ def main():
                 x = st[i][ok[i]]
                 S[a].append(x.mean() if len(x) else np.nan)
                 S["se" + a].append(x.std() / np.sqrt(max(len(x), 1)))
+            for a in ("1", "3"):  # throughput = 1000 * success / steps-to-success; SE by the delta method
+                p_, m_, sp, sm = S["s" + a][-1], S["t" + a][-1], S["se" + a][-1], S["set" + a][-1]
+                S["r" + a].append(1000 * p_ / m_)
+                S["ser" + a].append(1000 * p_ / m_ * np.sqrt((sp / max(p_, 1e-9)) ** 2 + (sm / m_) ** 2))
             rows.append((lab, s, ok[0].mean(), ok[2].mean(), np.any(ok, 0).mean(), S["t1"][-1], S["t3"][-1]))
         xs = np.array(xs)
         if not len(xs):
             continue
         light = lighten(col)
-        for ax, pairs in ((axes[0], (("s1", "se1"), ("s3", "se3"))), (axes[1], (("t1", "set1"), ("t3", "set3")))):
+        for ax, pairs in ((axes[0], (("s1", "se1"), ("s3", "se3"))), (axes[1], (("t1", "set1"), ("t3", "set3"))),
+                          (axes[2], (("r1", "ser1"), ("r3", "ser3")))):
             for (m, e), c, ls, att in zip(pairs, (light, col), ("--", "-"), (1, 3)):
                 y, se = np.array(S[m]), np.array(S[e])
                 ax.plot(xs, y, ls, color=c, lw=2, marker="o", ms=5, label=f"{lab}: attempt {att}")
                 ax.fill_between(xs, y - se, y + se, color=c, alpha=0.15, lw=0)
 
-    titles = ("Success per attempt", "Steps to success (successful episodes)")
+    titles = ("Success per attempt", "Steps to success (successful episodes)", "Throughput (successes per 1k steps)")
     for ax, t in zip(axes, titles):
         ax.set_title(t, fontsize=11, weight="bold")
         ax.set_xlabel("severity s  (0 = no shift, 1 = realistic (hard))")
@@ -90,6 +96,7 @@ def main():
     axes[0].set_ylim(0, 1)
     axes[0].set_ylabel("success rate")
     axes[1].set_ylabel("steps (lower = faster)")
+    axes[2].set_ylabel("1000 x success / steps to success")
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, loc="lower center", ncol=len(args.policy), frameon=False, fontsize=9, bbox_to_anchor=(0.5, -0.12))
     fig.tight_layout()
