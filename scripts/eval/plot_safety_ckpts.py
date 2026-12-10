@@ -13,8 +13,9 @@ import numpy as np
 
 MILD = "pcview+pcdrop_0.5+pcoutlier_0.005+pcoffset_0.01+pclag_1+delay_1"
 HARD = "pcview+pcdrop_0.5+pcoutlier_0.01+pcoffset_0.03+pclag_2+delay_1+armgain_0.7+mass_2.5"
-CONDS = [("nominal", "no shift"), ("ratelimit_0.5", "rate limit 0.5 rad/s"), (MILD, "realistic (mild)"),
-         (HARD + "+ratelimit_0.5", "realistic (hard) + rate limit 0.5")]
+ALL = {"nominal": ("nominal", "no shift"), "rl0.5": ("ratelimit_0.5", "rate limit 0.5 rad/s"),
+       "mild": (MILD, "realistic (mild)"), "hard": (HARD, "realistic (hard)"),
+       "hard_rl0.5": (HARD + "+ratelimit_0.5", "realistic (hard) + rate limit 0.5")}
 N_EP = 600
 
 
@@ -23,8 +24,10 @@ def main():
     ap.add_argument("--json", required=True)
     ap.add_argument("--variant", action="append", required=True, help="key:display label:hex")
     ap.add_argument("--attempt", type=int, default=1)
+    ap.add_argument("--conds", default="nominal,rl0.5,mild,hard_rl0.5", help="comma list of " + ",".join(ALL))
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    CONDS = [ALL[c] for c in args.conds.split(",")]
     rep = json.load(open(args.json))
     data = {}  # (variant, cond) -> {ckpt: row}
     for r in rep["rows"]:
@@ -34,7 +37,8 @@ def main():
         data.setdefault((v, r["cond"]), {})[int(ck)] = r
     vs = [s.split(":") for s in args.variant]
     a = args.attempt
-    fig, axes = plt.subplots(2, len(CONDS), figsize=(3.6 * len(CONDS), 6.2), sharex=True, sharey=True)
+    fig, axes = plt.subplots(2, len(CONDS), figsize=(max(3.6 * len(CONDS), 6), 6.2), sharex=True, sharey=True,
+                             squeeze=False)
     for j, (cond, ctitle) in enumerate(CONDS):
         for i, (key, ylab) in enumerate((("succ", "success"), ("safe", "safe success"))):
             ax = axes[i, j]
