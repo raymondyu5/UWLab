@@ -4,6 +4,8 @@
 # Same conditions / episode counts as eval_safety.sbatch so scripts/eval/safety_report.py can reuse the original
 # base thresholds (logs/eval/safety/p0). One array index per (policy, base, cfg).
 # Submit: CLUSTER=tillicum scripts/cluster/submit.sh scripts/cluster/tillicum/eval_safety_prior.sbatch --array=0-7
+# Checkpoint sweep: CKPTS="050 100 ..." -> index i = run (i / nckpt) in (gauss RFS, ReFORM, uball RFS), ckpt (i % nckpt);
+#   output logs/eval/safety_prior/<run>_<ckpt>. Submit with --array=0-$((3*nckpt-1)).
 #SBATCH --job-name=s2r_safety_prior
 #SBATCH --account=weirdlab
 #SBATCH --partition=gpu-h200-mig
@@ -31,10 +33,16 @@ JOBS=("base                    gauss  $RFS"
       "$F/model_000400.zip     uball  $REF"
       "$U/model_000400.zip     uball  $RFS")
 read -r P BASE CFG <<< "${JOBS[$SLURM_ARRAY_TASK_ID]}"
+OUT=logs/eval/safety_prior/p$SLURM_ARRAY_TASK_ID
+if [ -n "$CKPTS" ]; then
+  CK=($CKPTS); N=${#CK[@]}; RI=$((SLURM_ARRAY_TASK_ID / N)); C=${CK[$((SLURM_ARRAY_TASK_ID % N))]}
+  RUNS=("$G gauss $RFS rfsgauss" "$F uball $REF reform" "$U uball $RFS rfsuball")
+  read -r RD BASE CFG NAME <<< "${RUNS[$RI]}"
+  P=$RD/model_000$C.zip; OUT=logs/eval/safety_prior/${NAME}_$C
+fi
 MILD=pcview+pcdrop_0.5+pcoutlier_0.005+pcoffset_0.01+pclag_1+delay_1
 HARD=pcview+pcdrop_0.5+pcoutlier_0.01+pcoffset_0.03+pclag_2+delay_1+armgain_0.7+mass_2.5
 CONDS=nominal,ratelimit_1.0,ratelimit_0.5,ratelimit_0.25,$MILD,$MILD+ratelimit_0.5,$HARD,$HARD+ratelimit_0.5
-OUT=logs/eval/safety_prior/p$SLURM_ARRAY_TASK_ID
 mkdir -p $OUT
 echo "policy $P base $BASE cfg $CFG -> $OUT"
 bash scripts/cluster/tillicum/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/eval/eval_rfs_robustness.py \
