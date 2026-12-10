@@ -47,6 +47,17 @@ def parse_dims(s):
     return (int(parts[0]), int(parts[1]))
 
 
+def gauss_to_ball(u: torch.Tensor, radius: float) -> torch.Tensor:
+    """Radial bijection R^d -> open ball B_radius (d = all non-batch dims) that pushes N(0, I) to U(B_radius):
+    z = u/|u| * radius * F(|u|)^(1/d), F = chi_d CDF = P(d/2, |u|^2/2). Monotone in |u|, keeps the direction."""
+    flat = u.reshape(u.shape[0], -1).float()
+    d = flat.shape[1]
+    r = flat.norm(dim=1, keepdim=True)
+    cdf = torch.special.gammainc(torch.full_like(r, d / 2.0), 0.5 * r * r)
+    rz = radius * cdf.clamp(0.0, 1.0) ** (1.0 / d)
+    return (flat / r.clamp_min(1e-12) * rz).reshape(u.shape).to(u.dtype)
+
+
 class RFSWrapper:
     """
     Wraps a ManagerBasedRLEnv for noise-space RL with a frozen CFMPCDPolicy base.
@@ -87,6 +98,7 @@ class RFSWrapper:
         cfm_num_steps: Optional[int] = None,
         fast_substeps: bool = True,
         skip_intermediate_obs: bool = False,
+        noise_map: str = "none",
     ):
         self.env = env
         self.unwrapped = env.unwrapped
@@ -172,6 +184,17 @@ class RFSWrapper:
         self.policy.autocast_bf16 = cfm_autocast  # opt-in bf16 CFM inference (rfs.cfm_autocast)
         self.policy_horizon = self.policy.horizon
         self.cfm_action_dim = self.policy.action_dim
+        # ReFORM-PPO: "gauss_to_ball" maps the PPO noise u (Gaussian head) into the base's bounded source support
+        # with the measure-preserving radial bijection N(0, I) -> U(B_l) (see gauss_to_ball). The map has no
+        # parameters, so PPO ratios on u are exact, and every steered noise stays in supp(q_BC).
+        assert noise_map in ("none", "gauss_to_ball"), noise_map
+        self.noise_map = noise_map
+        if noise_map == "gauss_to_ball":
+            assert getattr(self.policy, "noise_prior", "gaussian") == "uniform_ball", \
+                "noise_map gauss_to_ball needs a base trained with policy.noise_prior=uniform_ball"
+            assert noise_dims is not None and (noise_dims[1] - noise_dims[0]) == self.policy.action_dim, \
+                "gauss_to_ball maps the whole chunk: noise_dims must cover all action dims"
+            print(f"[RFSWrapper] noise_map=gauss_to_ball, radius {self.policy.noise_radius:.3f}")
 
         if self.residual_step > self.policy_horizon:
             raise ValueError(
@@ -288,6 +311,7 @@ class RFSWrapper:
             cfm_num_steps=rfs_cfg.get("cfm_num_steps"),
             fast_substeps=rfs_cfg.get("fast_substeps", True),
             skip_intermediate_obs=rfs_cfg.get("skip_intermediate_obs", False),
+            noise_map=rfs_cfg.get("noise_map", "none"),
             **kwargs,
         )
 
@@ -613,6 +637,8 @@ class RFSWrapper:
             noise[:, :, self.noise_slice] = noise_flat.reshape(
                 self.num_envs, self.policy_horizon, self.n_noise
             )
+            if self.noise_map == "gauss_to_ball":
+                noise = gauss_to_ball(noise, self.policy.noise_radius)
         else:
             noise = None
 
@@ -779,6 +805,8 @@ class RFSWrapper:
         if self.noise_slice is not None and self.n_noise > 0:
             noise = torch.zeros(self.num_envs, self.policy_horizon, self.cfm_action_dim, device=self.device)
             noise[:, :, self.noise_slice] = noise_flat.reshape(self.num_envs, self.policy_horizon, self.n_noise)
+            if self.noise_map == "gauss_to_ball":
+                noise = gauss_to_ball(noise, self.policy.noise_radius)
         else:
             noise = None
 
