@@ -1,7 +1,7 @@
 """Severity sweep of the 'realistic (hard)' sim2real combination (scripts/cluster/*/eval_sim2real_severity.sbatch).
 
 x = severity s (0 = no shift, 1 = 'realistic (hard)'); one line per (policy, attempt): attempt 1 light dashed, attempt 3
-dark solid, +-1 SE bands. Panels: success per attempt, solved within 3 attempts, steps to success (successful episodes).
+dark solid, +-1 SE bands. Panels: success per attempt, steps to success (successful episodes).
 
 Usage: plot_severity.py --dir logs/eval/sim2real/severity --policy p0:"ICL (noise-trained)":#124690 ... --out sev.png
 """
@@ -49,7 +49,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6))
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
     rows = []
     for spec in args.policy:
         sub, lab, col = spec.split(":")
@@ -73,16 +73,13 @@ def main():
         if not len(xs):
             continue
         light = lighten(col)
-        for ax, pairs in ((axes[0], (("s1", "se1"), ("s3", "se3"))), (axes[2], (("t1", "set1"), ("t3", "set3")))):
+        for ax, pairs in ((axes[0], (("s1", "se1"), ("s3", "se3"))), (axes[1], (("t1", "set1"), ("t3", "set3")))):
             for (m, e), c, ls, att in zip(pairs, (light, col), ("--", "-"), (1, 3)):
                 y, se = np.array(S[m]), np.array(S[e])
                 ax.plot(xs, y, ls, color=c, lw=2, marker="o", ms=5, label=f"{lab}: attempt {att}")
                 ax.fill_between(xs, y - se, y + se, color=c, alpha=0.15, lw=0)
-        y, se = np.array(S["any"]), np.array(S["seany"])
-        axes[1].plot(xs, y, "-", color=col, lw=2, marker="o", ms=5, label=lab)
-        axes[1].fill_between(xs, y - se, y + se, color=col, alpha=0.15, lw=0)
 
-    titles = ("Success per attempt", "Solved within 3 attempts", "Steps to success (successful episodes)")
+    titles = ("Success per attempt", "Steps to success (successful episodes)")
     for ax, t in zip(axes, titles):
         ax.set_title(t, fontsize=11, weight="bold")
         ax.set_xlabel("severity s  (0 = no shift, 1 = realistic (hard))")
@@ -91,9 +88,8 @@ def main():
         ax.grid(axis="y", color="#e5e5e5", lw=0.8)
         ax.set_xticks(list(LEVELS))
     axes[0].set_ylim(0, 1)
-    axes[1].set_ylim(0, 1)
     axes[0].set_ylabel("success rate")
-    axes[2].set_ylabel("steps (lower = faster)")
+    axes[1].set_ylabel("steps (lower = faster)")
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, loc="lower center", ncol=len(args.policy), frameon=False, fontsize=9, bbox_to_anchor=(0.5, -0.12))
     fig.tight_layout()
