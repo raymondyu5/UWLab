@@ -94,6 +94,7 @@ def _load_cfm_checkpoint(diffusion_path: str, device: torch.device):
         image_keys = list(getattr(cfg.dataset, "image_keys", ["seg_pc"]))
         downsample_points = int(getattr(cfg.dataset, "downsample_points", 2048))
         pnet_cfg = {}  # Format A checkpoint: use PointNet defaults
+        noise_prior, noise_radius = "gaussian", None
     else:
         # Format B: flat checkpoint — cfg embedded in checkpoint or from config.yaml.
         state_dict = ckpt["ema_model"]
@@ -127,6 +128,8 @@ def _load_cfm_checkpoint(diffusion_path: str, device: torch.device):
         n_obs_steps = int(train_cfg.get("n_obs_steps", 1))
         down_dims = tuple(pol["down_dims"])
         pnet_cfg = train_cfg.get("pointnet", {})
+        noise_prior = str(pol.get("noise_prior", "gaussian"))
+        noise_radius = pol.get("noise_radius", None)
 
     use_action_history = "normalizer.params_dict.past_actions.scale" in state_dict
 
@@ -157,6 +160,8 @@ def _load_cfm_checkpoint(diffusion_path: str, device: torch.device):
         n_groups=8,
         cond_predict_scale=True,
         use_action_history=use_action_history,
+        noise_prior=noise_prior,
+        noise_radius=noise_radius,
     )
     policy.load_state_dict(state_dict, strict=False)
     policy.to(device)
@@ -179,5 +184,6 @@ def _load_cfm_checkpoint(diffusion_path: str, device: torch.device):
 
     print(f"[RFSWrapper] CFM policy loaded: horizon={policy.horizon}, "
           f"action_dim={policy.action_dim}, n_obs_steps={n_obs_steps}, "
-          f"use_action_history={use_action_history}")
+          f"use_action_history={use_action_history}, noise_prior={policy.noise_prior} "
+          f"(radius {policy.noise_radius:.3f} if uniform_ball)")
     return policy, metadata

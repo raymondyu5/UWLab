@@ -58,6 +58,8 @@ def main(cfg: DictConfig):
         n_groups=cfg.policy.n_groups,
         cond_predict_scale=cfg.policy.cond_predict_scale,
         use_action_history=bool(cfg.policy.get("use_action_history", False)),
+        noise_prior=str(cfg.policy.get("noise_prior", "gaussian")),
+        noise_radius=cfg.policy.get("noise_radius", None),
     )
 
     workspace = TrainCFMWorkspace(cfg=cfg, dataset=dataset, policy=policy)

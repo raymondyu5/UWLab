@@ -28,6 +28,15 @@ def _rk2(model, num_steps: int, trajectory: torch.Tensor,
     return trajectory
 
 
+def sample_uniform_ball(shape, radius: float, device=None, dtype=None) -> torch.Tensor:
+    """Uniform samples in the L2 ball of the given radius, over all non-batch dims of ``shape`` jointly."""
+    g = torch.randn(shape, device=device, dtype=dtype)
+    flat = g.reshape(shape[0], -1)
+    d = flat.shape[1]
+    r = radius * torch.rand(shape[0], 1, device=device, dtype=dtype) ** (1.0 / d)
+    return (flat / flat.norm(dim=1, keepdim=True).clamp_min(1e-12) * r).reshape(shape)
+
+
 class CFMPCDPolicy(BaseImagePolicy):
     """
     Conditional Flow Matching policy with point cloud + low-dim observations.
@@ -59,6 +68,8 @@ class CFMPCDPolicy(BaseImagePolicy):
         n_groups: int = 8,
         cond_predict_scale: bool = True,
         use_action_history: bool = False,
+        noise_prior: str = "gaussian",
+        noise_radius: float | None = None,
     ):
         super().__init__()
 
@@ -107,6 +118,20 @@ class CFMPCDPolicy(BaseImagePolicy):
         self.num_inference_steps = num_inference_steps
         self.autocast_bf16 = False
         self.use_action_history = use_action_history
+        # Source distribution of the flow. "gaussian": N(0, I). "uniform_ball": uniform in the ball of radius
+        # noise_radius over the whole (horizon x action_dim) chunk (ReFORM, Zhang et al. 2026); the default radius
+        # sqrt(horizon * action_dim) is the smallest ball containing the normalized action box [-1, 1]^d.
+        assert noise_prior in ("gaussian", "uniform_ball"), noise_prior
+        self.noise_prior = noise_prior
+        self.noise_radius = float(noise_radius) if noise_radius else float((horizon * action_dim) ** 0.5)
+
+    def sample_prior(self, shape, device=None, dtype=None) -> torch.Tensor:
+        """Sample the flow's source distribution; shape = (B, horizon, action_dim)."""
+        device = device if device is not None else self.device
+        dtype = dtype if dtype is not None else self.dtype
+        if self.noise_prior == "gaussian":
+            return torch.randn(shape, device=device, dtype=dtype)
+        return sample_uniform_ball(shape, self.noise_radius, device=device, dtype=dtype)
 
     def _encode_obs(self, nobs: dict, batch_size: int) -> torch.Tensor:
         # PCD: encode current frame only. nobs[pcd_key] is (B, 1, 3, N); index 0 = current.
@@ -140,7 +165,7 @@ class CFMPCDPolicy(BaseImagePolicy):
         global_cond, _ = self._encode_obs(nobs, B)
 
         device = nactions.device
-        noise = torch.randn_like(nactions)
+        noise = self.sample_prior(nactions.shape, device=device, dtype=nactions.dtype)
         t, x_t, ut = self.noise_scheduler.sample_location_and_conditional_flow(noise, nactions)
         t, x_t, ut = t.to(device), x_t.to(device), ut.to(device)
 
@@ -148,25 +173,28 @@ class CFMPCDPolicy(BaseImagePolicy):
         return F.mse_loss(pred, ut)
 
     @torch.no_grad()
-    def predict_action(self, obs_dict: Dict[str, torch.Tensor], noise=None, do_profile=False) -> Dict[str, torch.Tensor]:
+    def encode_obs(self, obs_dict: Dict[str, torch.Tensor]):
+        """Normalize + encode a formatted obs dict: (global_cond, pcd_feat). Pass the pair to predict_action(cond=...)
+        to skip re-encoding."""
         nobs = self.normalizer.normalize(obs_dict)
+        return self._encode_obs(nobs, next(iter(nobs.values())).shape[0])
 
-        B = next(iter(nobs.values())).shape[0]
-
+    @torch.no_grad()
+    def predict_action(self, obs_dict: Dict[str, torch.Tensor], noise=None, do_profile=False, cond=None) -> Dict[str, torch.Tensor]:
         if do_profile:
             _e0 = torch.cuda.Event(enable_timing=True); _e0.record()
-        global_cond, pcd_feat = self._encode_obs(nobs, B)
+        if cond is None:
+            global_cond, pcd_feat = self.encode_obs(obs_dict)
+        else:
+            global_cond, pcd_feat = cond
+        B = global_cond.shape[0]
         if do_profile:
             _e1 = torch.cuda.Event(enable_timing=True); _e1.record()
 
         if noise is not None:
             trajectory = noise.to(device=self.device, dtype=self.dtype)
         else:
-            trajectory = torch.randn(
-                (B, self.horizon, self.action_dim),
-                device=self.device,
-                dtype=self.dtype,
-            )
+            trajectory = self.sample_prior((B, self.horizon, self.action_dim))
 
         # Opt-in bf16 autocast for the flow-field UNet (set `autocast_bf16 = True`); default keeps fp32 numerics.
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.autocast_bf16):
