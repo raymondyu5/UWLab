@@ -86,3 +86,14 @@ Bases alone (nominal): gauss .48 success / .42 safe, uball .44 / .40 (old base .
 - Why the ball map does nothing: in d=368, |N(0,I)| ≈ 19.17 ± 0.7, while uniform-ball samples sit at ≈ 19.13 ± 0.05.
   Gaussian noise already lies on the ball's shell, so on this task the "unconstrained" RFS noise is barely off-support.
 - Single seed. Gauss-vs-uball base is confounded with the run seed.
+
+### Checkpoint sweep (tillicum 608524)
+Checkpoints 0 (base), 50 to 450 in steps of 50. Same eval. Traces: tillicum `logs/eval/safety_prior/<variant>_<ckpt>`;
+local `logs/eval/safety_ckpts/` (symlinks; `report.json`, `report.txt`, `safety_vs_ckpt{,_hard}.png`,
+`scripts/eval/plot_safety_ckpts.py`). Training-time success curves: `logs/eval/prior_cube_train/train_success.png`.
+
+- With no shift or a rate limit, raw success is identical across variants at every checkpoint.
+- Safe success, RFS on the Gaussian base: peaks around ckpt 100-200, then drops to .42 (no shift) and .19 (hard) at 450.
+- Safe success, both ball-base runs: stays near the peak (.65 no shift, .35-.42 hard).
+- Under perception shift (mild, hard), raw success also separates: ball-base runs ~.5 vs gauss ~.3 on hard.
+- ReFORM ≈ ablation throughout, so the effect is the base (or the seed), not the ball map.
