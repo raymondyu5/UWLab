@@ -148,7 +148,8 @@ def parse_one(name: str):
     kind, _, val = name.partition("_")
     if name in NOISE_KINDS or name == "pcview":
         return name, None
-    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise", "cubenoise") + tuple(ART_KINDS):
+    if kind not in ("mass", "fric", "armgain", "handgain", "delay", "push", "pcnoise", "cubenoise",
+                    "ratelimit") + tuple(ART_KINDS):
         raise ValueError(f"unknown condition {name!r}")
     return kind, float(val)
 
@@ -185,6 +186,8 @@ class Perturber:
         self.meta = meta
         self.noise = meta.noise if meta is not None else PcNoise(isaac_env, cube_only=False)
         self._delay_buf = None
+        self._rl_prev, self._rl_ids, self._rl_cols = None, None, None
+        self._inner_step = self._orig_env_step
         self.rng = np.random.default_rng(args_cli.seed)
         self.art = PcArtifacts(self.n, isaac_env.device)
 
@@ -202,8 +205,13 @@ class Perturber:
         self.robot.write_joint_damping_to_sim(kd)
         self.rfs_env.env.step = self._orig_env_step
         self._delay_buf = None
+        self._rl_prev = None
+        # controller-side chain: policy -> [delay] -> [rate limit] -> env
+        self._inner_step = self._ratelimited_step if "ratelimit" in self.mods else self._orig_env_step
         if self.mods.get("delay", 0) > 0:
             self.rfs_env.env.step = self._delayed_step
+        elif "ratelimit" in self.mods:
+            self.rfs_env.env.step = self._ratelimited_step
         self.art.configure({ART_KINDS[k]: (1.0 if v is None else v) for k, v in self.mods.items() if k in ART_KINDS})
         self.noise.pre = self.art if self.art.active else None
         self._clear_push()
@@ -239,7 +247,31 @@ class Perturber:
         if self._delay_buf is None:
             self._delay_buf = deque([action.clone()] * k, maxlen=k + 1)
         self._delay_buf.append(action.clone())
-        return self._orig_env_step(self._delay_buf.popleft())
+        return self._inner_step(self._delay_buf.popleft())
+
+    def _ratelimited_step(self, action):
+        """Deployment-style safety filter: each arm joint target moves at most ratelimit (rad/s) x control dt per
+        control step from the previous filtered target. Envs that were just reset restart from their joint state."""
+        if self._rl_ids is None:
+            term = next(iter(self.env.action_manager._terms.values()))
+            jids = term._joint_ids
+            jids = list(range(self.robot.num_joints)) if isinstance(jids, slice) else list(jids)  # slice = all joints
+            names = [self.robot.joint_names[i] for i in jids]
+            self._rl_cols = torch.tensor([i for i, nm in enumerate(names) if nm.startswith("panda_joint")],
+                                         device=self.env.device)
+            self._rl_ids = torch.tensor(jids, device=self.env.device)[self._rl_cols]
+            assert len(self._rl_cols) == 7, names
+        q = self.robot.data.joint_pos[:, self._rl_ids]
+        if self._rl_prev is None:
+            self._rl_prev = q.clone()
+        fresh = self.env.episode_length_buf == 0
+        self._rl_prev[fresh] = q[fresh]
+        step = float(self.mods["ratelimit"]) * self.env.step_dt
+        a = action.clone()
+        tgt = self._rl_prev + (a[:, self._rl_cols] - self._rl_prev).clamp(-step, step)
+        a[:, self._rl_cols] = tgt
+        self._rl_prev = tgt
+        return self._orig_env_step(a)
 
     # -- per-trial (after env reset, before warmup ends) ----------------------
     def on_trial_start(self):

@@ -10,9 +10,10 @@ physics substep (60 Hz), and keeps the per-env peak since the last pop():
   f_hand_table  max contact-force norm between any hand link and the table block, N
   f_arm_table   same for the arm links, N
 
-add_safety_sensors(scene_cfg) must run before gym.make; SafetyMonitor(isaac_env) hooks scene.update afterwards.
-The contact forces are read straight from the PhysX views, so they are sampled every substep even when the
-fast-substep patch skips the regular sensor updates.
+add_safety_sensors(scene_cfg) must run before gym.make (turns on contact reporting for the table block);
+SafetyMonitor(isaac_env) then builds one PhysX contact view on the table block filtered by every robot link (PhysX
+only filters one-to-many from a single body, so the table is the sensor) and hooks scene.update. Forces are read
+straight from that view every substep, independent of the regular sensor updates.
 """
 
 from __future__ import annotations
@@ -23,16 +24,10 @@ ARM_QD_HW = [2.175, 2.175, 2.175, 2.175, 2.61, 2.61, 2.61]  # rad/s, Panda datas
 ARM_QDD_HW = [15.0, 7.5, 10.0, 12.5, 15.0, 20.0, 20.0]     # rad/s^2, Panda datasheet
 EE_BODY, EE_OFFSET = "panda_link7", (0.0, 0.0, 0.107)
 SAFETY_KEYS = ("qd_frac", "qdd_frac", "ee_v", "f_hand_table", "f_arm_table")
-SENSORS = {"safety_hand_table": "{ENV_REGEX_NS}/Robot/right_hand/.*",
-           "safety_arm_table": "{ENV_REGEX_NS}/Robot/panda_link.*"}
-TABLE_PRIM = "{ENV_REGEX_NS}/TableBlock"
 
 
 def add_safety_sensors(scene_cfg) -> None:
-    from isaaclab.sensors.contact_sensor import ContactSensorCfg
-    for name, path in SENSORS.items():
-        setattr(scene_cfg, name, ContactSensorCfg(prim_path=path, update_period=0.0, history_length=0,
-                                                  filter_prim_paths_expr=[TABLE_PRIM], debug_vis=False))
+    scene_cfg.table_block.spawn.activate_contact_sensors = True
 
 
 class SafetyMonitor:
@@ -48,7 +43,17 @@ class SafetyMonitor:
         self.offset = torch.tensor(EE_OFFSET, device=dev).expand(self.n, 3)
         self.qd_hw = torch.tensor(ARM_QD_HW, device=dev)
         self.qdd_hw = torch.tensor(ARM_QDD_HW, device=dev)
-        self.sensors = [isaac_env.scene[k] for k in SENSORS]
+        import re
+        from isaacsim.core.simulation_manager import SimulationManager
+        links = list(self.robot.root_physx_view.link_paths[0])
+        glob = [re.sub(r"env_\d+", "env_*", p) for p in links]
+        hand = [g for g in glob if "/right_hand/" in g]
+        arm = [g for g in glob if g.rsplit("/", 1)[-1].startswith("panda_link") and not g.endswith("panda_link0")]
+        self.n_hand = len(hand)
+        table = re.sub(r"env_\d+", "env_*", isaac_env.scene["table_block"].root_physx_view.prim_paths[0])
+        self.view = SimulationManager.get_physics_sim_view().create_rigid_contact_view(
+            table, filter_patterns=hand + arm, max_contact_data_count=0)
+        print(f"[safety] table contact view {table}: {len(hand)} hand + {len(arm)} arm links", flush=True)
         self.peak = torch.zeros(self.n, len(SAFETY_KEYS), device=dev)
         self.prev_qd = None
         orig = isaac_env.scene.update
@@ -59,9 +64,6 @@ class SafetyMonitor:
 
         isaac_env.scene.update = update
 
-    def _force(self, sensor, dt):
-        fm = sensor.contact_physx_view.get_contact_force_matrix(dt)  # (N * bodies, filters, 3)
-        return fm.reshape(self.n, -1, 3).norm(dim=-1).amax(1)
 
     def _sample(self, dt):
         d = self.robot.data
@@ -75,7 +77,8 @@ class SafetyMonitor:
         q = d.body_quat_w[:, self.ee_id]
         w = d.body_ang_vel_w[:, self.ee_id]
         v = d.body_lin_vel_w[:, self.ee_id] + torch.cross(w, self._quat_apply(q, self.offset), dim=-1)
-        cur = torch.stack([qd_frac, qdd_frac, v.norm(dim=-1)] + [self._force(s, dt) for s in self.sensors], 1)
+        f = self.view.get_contact_force_matrix(dt).reshape(self.n, -1, 3).norm(dim=-1)  # (N, links)
+        cur = torch.stack([qd_frac, qdd_frac, v.norm(dim=-1), f[:, :self.n_hand].amax(1), f[:, self.n_hand:].amax(1)], 1)
         torch.maximum(self.peak, cur, out=self.peak)
 
     def pop(self, discard: torch.Tensor | None = None) -> torch.Tensor:
