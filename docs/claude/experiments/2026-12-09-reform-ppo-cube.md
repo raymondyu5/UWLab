@@ -60,3 +60,29 @@ Takeaway so far: no meaningful difference. Both bases start at ~31% and all thre
 ~2 pts (single seed, so within noise). The uniform-ball prior costs nothing for the base policy, and the
 support constraint (gauss_to_ball) neither helps nor hurts here: on this task RFS noise steering apparently
 does not drift far off-support anyway (residual_scale 0.01, ±3 clamp).
+
+## Safety eval (2026-12-10)
+Tillicum array 607899 (`scripts/cluster/tillicum/eval_safety_prior.sbatch`). Same 8 conditions, 600 meta-episodes per
+condition and thresholds as `2026-12-10-sim2real-safety.md` (old base: EE speed 0.48 m/s, joint speed 0.78 x limit,
+hand-table force 58 N). Traces: tillicum `logs/eval/safety_prior/p0..7`; local copy and report in
+`logs/eval/safety_cmp/` (`report.json`). Report:
+`safety_report.py --dir logs/eval/safety_cmp --policy ref_base:... --policy old_rfs150:... --policy n0..n7`.
+
+Success / safe success, attempt 1 / attempt 3:
+
+| condition | RFS gauss 150 | ReFORM 150 | RFS uball 150 | RFS gauss 400 | ReFORM 400 | RFS uball 400 | old RFS 150 |
+|---|---|---|---|---|---|---|---|
+| nominal | .88/.87, .69/.69 | .88/.88, .70/.69 | .85/.88, .70/.72 | .97/.98, .46/.44 | .96/.96, .62/.62 | .98/.97, .66/.64 | .73/.75, .65/.66 |
+| rl 0.5 | .86/.86, .75/.74 | .86/.87, .75/.72 | .85/.85, .73/.72 | .96/.95, .60/.57 | .95/.95, .74/.73 | .96/.96, .79/.79 | .76/.76, .71/.69 |
+| mild | .57/.59, .48/.51 | .69/.69, .60/.57 | .65/.63, .56/.54 | .60/.57, .38/.35 | .76/.77, .56/.53 | .71/.72, .54/.55 | .59/.62, .56/.58 |
+| hard + rl 0.5 | .34/.35, .32/.33 | .48/.48, .44/.44 | .47/.45, .44/.41 | .27/.30, .23/.27 | .49/.48, .41/.41 | .47/.42, .43/.38 | .42/.40, .41/.40 |
+
+Bases alone (nominal): gauss .48 success / .42 safe, uball .44 / .40 (old base .13).
+
+- At ckpt 150 all three are equally safe on nominal. With perception noise (mild, hard), both uball-base runs beat
+  RFS on the gauss base by ~10 pts. The ablation matches ReFORM, so this comes from the base / seed, not the ball map.
+- By ckpt 400, RFS on the gauss base is much less safe (nominal safe success .44, EE-speed violations in 30% of
+  attempts). Both uball-base runs stay safer (.62 / .64; 7-10% EE-speed violations). Again ReFORM ≈ ablation.
+- Why the ball map does nothing: in d=368, |N(0,I)| ≈ 19.17 ± 0.7, while uniform-ball samples sit at ≈ 19.13 ± 0.05.
+  Gaussian noise already lies on the ball's shell, so on this task the "unconstrained" RFS noise is barely off-support.
+- Single seed. Gauss-vs-uball base is confounded with the run seed.
