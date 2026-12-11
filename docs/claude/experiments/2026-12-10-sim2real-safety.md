@@ -89,3 +89,12 @@ raises nominal safe success .62 -> .76/.72, mainly fewer joint-speed violations 
 the point-cloud + dynamics shifts it doesn't help: hard success drops .52 -> .41 and safe success is .32 vs .37.
 Hard violations are mostly EE speed (.47 of attempts): the 0.717 m/s training stop never fired, so it doesn't push
 EE speed below the 0.48 m/s eval limit when arm gain/mass change. Single seed.
+
+## Safety stop + dynamics randomization (ReFORM-PPO, 2026-12-10)
+The stop alone did not help under realistic hard, so 608796 was cancelled at ckpt 500 and replaced by tillicum 614040.
+Same recipe plus `--dyn_rand default` (`scripts/reinforcement_learning/sb3/rfs/dynamics_rand.py`): per env at each reset,
+arm PD stiffness and damping x U(0.6, 1.3), object mass x U(1, 3) (resampled every reset), and a 1-step (100 ms) action
+delay in 50% of episodes. The realistic-hard dynamics (gain 0.7, mass 2.5, delay 1) are now inside the training range;
+the point-cloud shifts are not trained on. Run dir: `logs/rfs/PriorCube_reformppo_dynrand_uball_safetystop_s1_h200_614040`.
+Startup: rollout-0 eval 29.7% (no randomization: 30.8%). First rollouts: 5.2% / 4.3% of episode ends stopped (force and
+joint speed, never EE speed), none within 2 steps of a reset.
