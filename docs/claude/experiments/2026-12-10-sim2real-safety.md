@@ -98,3 +98,20 @@ delay in 50% of episodes. The realistic-hard dynamics (gain 0.7, mass 2.5, delay
 the point-cloud shifts are not trained on. Run dir: `logs/rfs/PriorCube_reformppo_dynrand_uball_safetystop_s1_h200_614040`.
 Startup: rollout-0 eval 29.7% (no randomization: 30.8%). First rollouts: 5.2% / 4.3% of episode ends stopped (force and
 joint speed, never EE speed), none within 2 steps of a reset.
+
+### Safety eval of the dyn-rand run (tillicum 617515)
+Traces `logs/eval/safety_cmp/reformdyn_{150,400}`, report `logs/eval/safety_cmp/report_dyn.json`. Success a1/a3, safe success a1/a3:
+
+| condition | ReFORM 400 (no stop) | Stop 400 | Dyn+stop 150 | Dyn+stop 400 |
+|---|---|---|---|---|
+| nominal | .96/.96, .62/.62 | .95/.95, .76/.72 | .83/.84, .71/.69 | .95/.95, .69/.71 |
+| ratelimit 0.5 | .95/.95, .74/.73 | .93/.94, .82/.84 | .83/.82, .76/.74 | .93/.94, .77/.80 |
+| mild | .76/.77, .56/.53 | .71/.70, .57/.57 | .66/.68, .57/.60 | .72/.75, .59/.59 |
+| hard | .52/.48, .37/.34 | .41/.38, .32/.33 | .47/.44, .42/.41 | .44/.43, .36/.36 |
+| hard + rl 0.5 | .49/.48, .41/.41 | .41/.40, .39/.37 | .46/.47, .44/.44 | .45/.45, .40/.39 |
+
+Dynamics randomization recovers part of the stop-only run's hard-condition loss (success .41 -> .44, safe .32 -> .36 at
+400) but does not beat the run without either (.52, .37). The best safe success under hard (.42-.44) is the dyn-rand
+ckpt 150. EE-speed violations under hard are still about half of attempts at 400 (median peak 0.46 m/s vs the 0.48 limit):
+the 0.717 m/s training stop almost never fires, so nothing pushes EE speed below the eval limit. Hard also contains
+the point-cloud shifts (not trained on), which probably cap success near .45-.5 for every run. Single seed.
