@@ -7,6 +7,7 @@
 # 24 h max; resume with EXTRA="--checkpoint <zip>".
 # Smoke: NUM_ENVS=256 EXTRA="--total_timesteps 154000 --no_eval_at_start" CLUSTER=tillicum scripts/cluster/submit.sh \
 #          scripts/cluster/tillicum/train_rfs_safety_stop.sbatch --partition=gpu-h200-mig --gres=gpu:h200_1g.18gb:1 -c 2 --mem=32G --time=1:00:00
+# Dynamics randomization: TAG=reformppo_dynrand EXTRA="--dyn_rand default" CLUSTER=tillicum scripts/cluster/submit.sh <this>
 # Full:  CLUSTER=tillicum scripts/cluster/submit.sh scripts/cluster/tillicum/train_rfs_safety_stop.sbatch
 #SBATCH --job-name=rfs_safety_stop
 #SBATCH --account=weirdlab

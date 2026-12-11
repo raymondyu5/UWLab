@@ -88,6 +88,9 @@ parser.add_argument("--safety_stop", type=str, default=None,
                     help="End episodes (terminal) on a safety-limit violation, like the real robot's safety stop: "
                          "'default' (1.5x base-policy limits: EE 0.717 m/s, arm qd 1.163x Panda limit, table force 58 N) "
                          "or 'ee_v,qd_frac,force'. See scripts/eval/safety.py.")
+parser.add_argument("--dyn_rand", type=str, default=None,
+                    help="Per-episode dynamics randomization: 'default' (arm PD gains x U(0.6,1.3), object mass x U(1,3), "
+                         "1-step action delay with p=0.5) or 'gain_lo,gain_hi,mass_lo,mass_hi,delay_p'. See dynamics_rand.py.")
 parser.add_argument("--total_timesteps", type=int, default=600_000_000)
 parser.add_argument("--per_episode_noise", action="store_true", default=False,
                     help="Resample the cube noise level at every episode (attempt), not once per meta-episode.")
@@ -304,6 +307,13 @@ def main():
         add_safety_stop(env_cfg, **lim)
         print(f"[train] safety stop: {lim}")
 
+    if args_cli.dyn_rand:
+        from dynamics_rand import DYN_RAND_DEFAULTS, add_dynamics_randomization
+        dyn = dict(DYN_RAND_DEFAULTS) if args_cli.dyn_rand == "default" else \
+            dict(zip(DYN_RAND_DEFAULTS, map(float, args_cli.dyn_rand.split(","))))
+        add_dynamics_randomization(env_cfg, **dyn)
+        print(f"[train] dynamics randomization: {dyn}")
+
     dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
 
     need_render = args_cli.video or (eval_cfg["record_video"] and not args_cli.no_eval_video)
@@ -328,6 +338,9 @@ def main():
         asymmetric_ac=args_cli.asymmetric_ac,
         symmetric_pcd=args_cli.symmetric_pcd,
     )
+    if args_cli.dyn_rand:
+        from dynamics_rand import install_action_delay
+        install_action_delay(rfs_env)
     rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
 
     meta = None
