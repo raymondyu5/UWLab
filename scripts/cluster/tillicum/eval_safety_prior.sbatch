@@ -5,7 +5,7 @@
 # base thresholds (logs/eval/safety/p0). One array index per (policy, base, cfg).
 # Submit: CLUSTER=tillicum scripts/cluster/submit.sh scripts/cluster/tillicum/eval_safety_prior.sbatch --array=0-7
 # Checkpoint sweep: CKPTS="050 100 ..." -> index i = run (i / nckpt) in (gauss RFS, ReFORM, uball RFS, ReFORM + safety
-#   stop), ckpt (i % nckpt); e.g. the safety-stop run at 150/400: CKPTS="150 400" --array=6-7;
+#   stop), ckpt (i % nckpt); e.g. the safety-stop run at 150/400: CKPTS="150 400" --array=6-7; dyn-rand run: --array=8-9;
 #   output logs/eval/safety_prior/<run>_<ckpt>. Submit with --array=0-$((3*nckpt-1)).
 #SBATCH --job-name=s2r_safety_prior
 #SBATCH --account=weirdlab
@@ -23,6 +23,7 @@ G=$R/PriorCube_rfs_gauss_s1_h200_605233
 F=$R/PriorCube_reformppo_uball_s1_h200_605537
 U=$R/PriorCube_rfs_ubase_uball_s1_h200_605538
 S=$R/PriorCube_reformppo_uball_safetystop_s1_h200_608796  # ReFORM-PPO trained with --safety_stop default
+D=$R/PriorCube_reformppo_dynrand_uball_safetystop_s1_h200_614040  # + --dyn_rand default
 RFS=configs/rl/arm_rfs_joint_cfg.yaml
 REF=configs/rl/arm_reform_ppo_joint_cfg.yaml
 #       policy                  base   cfg
@@ -38,7 +39,7 @@ read -r P BASE CFG <<< "${JOBS[$SLURM_ARRAY_TASK_ID]}"
 OUT=logs/eval/safety_prior/p$SLURM_ARRAY_TASK_ID
 if [ -n "$CKPTS" ]; then
   CK=($CKPTS); N=${#CK[@]}; RI=$((SLURM_ARRAY_TASK_ID / N)); C=${CK[$((SLURM_ARRAY_TASK_ID % N))]}
-  RUNS=("$G gauss $RFS rfsgauss" "$F uball $REF reform" "$U uball $RFS rfsuball" "$S uball $REF reformstop")
+  RUNS=("$G gauss $RFS rfsgauss" "$F uball $REF reform" "$U uball $RFS rfsuball" "$S uball $REF reformstop" "$D uball $REF reformdyn")
   read -r RD BASE CFG NAME <<< "${RUNS[$RI]}"
   P=$RD/model_000$C.zip; OUT=logs/eval/safety_prior/${NAME}_$C
 fi
