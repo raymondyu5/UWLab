@@ -68,3 +68,24 @@ rollout are printed as `[safety_stop]` lines.
 Run: tillicum job 608796 (`scripts/cluster/tillicum/train_rfs_safety_stop.sbatch`), ReFORM-PPO on the uball base,
 seed 1. Same recipe as 605537 (2026-12-09-reform-ppo-cube.md) apart from the stop. Output: `logs/rfs/PriorCube_reformppo_uball_safetystop_s1_h200_608796`.
 First rollout: 203 stops out of 4243 episode ends (4.8%): 130 force, 73 joint speed, 0 EE speed, none within 2 steps of a reset.
+
+### Safety eval of the safety-stop run (tillicum 613803, full H200)
+Ckpts 150/400 of 608796, eval as in eval_safety_prior.sbatch (no stop at eval; safe success under the old base-derived
+limits). Traces: `logs/eval/safety_cmp/reformstop_{150,400}`; report `logs/eval/safety_cmp/report_stop.json`
+(`safety_report.py --dir logs/eval/safety_cmp --policy ref_base:base_old --policy n3:ReFORM150 --policy reformstop_150:Stop150 --policy n6:ReFORM400 --policy reformstop_400:Stop400`).
+
+Success a1/a3, safe success a1/a3 (ReFORM = 605537, no stop):
+
+| condition | ReFORM 150 | Stop 150 | ReFORM 400 | Stop 400 |
+|---|---|---|---|---|
+| nominal | .88/.88, .70/.69 | .87/.88, .71/.73 | .96/.96, .62/.62 | .95/.95, .76/.72 |
+| ratelimit 0.5 | .86/.87, .75/.72 | .85/.88, .76/.78 | .95/.95, .74/.73 | .93/.94, .82/.84 |
+| mild | .69/.69, .60/.57 | .69/.71, .59/.62 | .76/.77, .56/.53 | .71/.70, .57/.57 |
+| hard | .50/.50, .45/.45 | .50/.49, .45/.46 | .52/.48, .37/.34 | .41/.38, .32/.33 |
+| hard + rl 0.5 | .48/.48, .44/.44 | .50/.47, .46/.44 | .49/.48, .41/.41 | .41/.40, .39/.37 |
+
+At 150 the two runs are nearly identical (few stops fire that early). At 400 the stop keeps nominal success (.95) and
+raises nominal safe success .62 -> .76/.72, mainly fewer joint-speed violations (.29 -> .16 of attempts). Under
+the point-cloud + dynamics shifts it doesn't help: hard success drops .52 -> .41 and safe success is .32 vs .37.
+Hard violations are mostly EE speed (.47 of attempts): the 0.717 m/s training stop never fired, so it doesn't push
+EE speed below the 0.48 m/s eval limit when arm gain/mass change. Single seed.
