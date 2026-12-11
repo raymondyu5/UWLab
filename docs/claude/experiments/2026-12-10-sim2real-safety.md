@@ -115,3 +115,13 @@ Dynamics randomization recovers part of the stop-only run's hard-condition loss 
 ckpt 150. EE-speed violations under hard are still about half of attempts at 400 (median peak 0.46 m/s vs the 0.48 limit):
 the 0.717 m/s training stop almost never fires, so nothing pushes EE speed below the eval limit. Hard also contains
 the point-cloud shifts (not trained on), which probably cap success near .45-.5 for every run. Single seed.
+
+### Correction: reset artifact in the violation rates (found 2026-12-11)
+In meta-episode evals the last step of each attempt also contains the auto-reset warmup. Under delay_k the first warmup
+step replays the last policy action on the freshly reset arm, which produces a fake speed spike. The 'any violation'
+columns for the delay conditions (mild, hard and their +ratelimit variants) are inflated. Example, attempt 1, ignoring
+the last step: stop 400 hard .57 -> .37, dyn 400 hard .51 -> .38, ReFORM 400 hard .59 -> .54, mild drops by .07-.16. Safe
+success is unchanged, because it only counts violations up to the first success. The statement above that about half
+of hard attempts break the EE-speed limit is too high, about 0.4 is closer. TODO: NaN that step in run_trial (or have
+safety_report skip it). annotate_meta_video.py --safety_traces skips it.
+Videos with violations marked: `logs/eval/safety_video/dyn400/dyn400_{noshift,hard}_safety.mp4` (tillicum 617569, 32 envs).
