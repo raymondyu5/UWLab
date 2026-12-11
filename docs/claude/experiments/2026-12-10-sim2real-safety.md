@@ -125,3 +125,11 @@ success is unchanged, because it only counts violations up to the first success.
 of hard attempts break the EE-speed limit is too high, about 0.4 is closer. TODO: NaN that step in run_trial (or have
 safety_report skip it). annotate_meta_video.py --safety_traces skips it.
 Videos with violations marked: `logs/eval/safety_video/dyn400/dyn400_{noshift,hard}_safety.mp4` (tillicum 617569, 32 envs).
+
+### Dyn-rand ckpt 550 (tillicum 617884)
+Traces `logs/eval/safety_cmp/reformdyn_550`, report `report_dyn.json`. Success a1/a3, safe success a1/a3, with ckpt 400 for comparison:
+nominal .98/.97, .60/.64 (400: .95/.95, .69/.71); rl 0.5 .96/.97, .71/.73 (.93/.94, .77/.80); mild .77/.79, .57/.60
+(.72/.75, .59/.59); hard .48/.51, .35/.35 (.44/.43, .36/.36); hard+rl .48/.49, .36/.35 (.45/.45, .40/.39).
+From 400 to 550 success rises everywhere (hard .44 -> .48/.51, now matching the no-stop run) but safe success falls
+(nominal .69 -> .60), and the median peak EE speed rises (0.42 -> 0.44 nominal). The policy gets faster as it trains
+because the 0.717 m/s stop rarely binds, so safe success drifts back toward the no-stop run (.62).
