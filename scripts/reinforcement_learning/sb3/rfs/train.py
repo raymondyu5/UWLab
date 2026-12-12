@@ -348,7 +348,11 @@ def main():
         lo, hi = (float(x) for x in (args_cli.cube_noise or "0:0").split(":"))
         meta = MetaEpisodeManager(env.unwrapped, n_episodes=args_cli.meta_episodes, alpha_range=(lo, hi),
                                   cube_only=True, per_episode_alpha=args_cli.per_episode_noise,
-                                  fixed_noise=args_cli.fixed_noise)
+                                  fixed_noise=args_cli.fixed_noise,
+                                  # with --dyn_rand, arm gains and the action delay are drawn once per meta-episode
+                                  # (same robot for all attempts), like mass and friction
+                                  physics_terms=("randomize_object_material", "randomize_object_mass")
+                                  + (("randomize_arm_gain_delay",) if args_cli.dyn_rand else ()))
         # also turns on warmup after auto-resets: every attempt has the same length
         rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc, teacher_obs=args_cli.distill)
         if args_cli.noise_curriculum > 0:
@@ -358,6 +362,7 @@ def main():
               f"noise curriculum over {args_cli.noise_curriculum} rollouts, per-episode noise "
               f"{args_cli.per_episode_noise}, base policy sees {'clean' if args_cli.base_clean_pc else 'noisy'} cloud, "
               f"noise eps {'fixed per meta-episode' if args_cli.fixed_noise else 'redrawn every step'}")
+        print(f"[INFO] Pinned per meta-episode: {meta.pinned_physics}")
     if args_cli.distill:
         assert args_cli.recurrent and args_cli.init_from, "--distill needs --recurrent and --init_from <flat teacher zip>"
     if args_cli.recurrent:

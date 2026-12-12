@@ -1,0 +1,52 @@
+# Recurrent ReFORM-PPO: arm_rfs_joint_recurrent_v8_cfg.yaml + noise_map gauss_to_ball (as arm_reform_ppo_joint_cfg.yaml).
+# For distill + recurrent PPO fine-tunes of flat ReFORM-PPO checkpoints on the uniform-ball base.
+# Recurrent RFS (LSTM actor + critic), RL^2-style meta-episodes; otherwise identical to arm_rfs_joint_cfg.yaml.
+# Use with: --recurrent --asymmetric_ac --meta_episodes 3 --cube_noise 0:1 [--init_from <flat RFS .zip>]
+# Noise-space RL only — no residual on top of the base diffusion action.
+# Action space: 23D [7D delta arm | 16D abs hand], horizon=16.
+# PPO noise space: 23 * 16 = 368 dims.
+
+ppo:
+  n_steps: 200
+  batch_size: 4096
+  n_epochs: 8
+  gamma: 0.995   # horizon ~200 steps: credit flows across the inner episodes of a meta-episode
+  gae_lambda: 0.95
+  clip_range: 0.2
+  learning_rate: 0.0003
+  vf_coef: 0.0001
+  ent_coef: 0.0
+  target_kl: 6.0
+  max_grad_norm: 1.0
+  net_arch:
+    pi: [256, 128, 64]
+    vf: [256, 128, 64]
+  activation_fn: elu
+  lstm_hidden: 256   # LSTM hidden size (actor and critic, separate LSTMs)
+  seq_len: 50        # truncated-BPTT segment length; n_steps must be a multiple
+  critic_warmup: 10  # first N updates train only the critic (warm start changes its targets; see recurrent_ppo.py)
+  memory_adam_eps: 1.0e-8  # own Adam group for LSTM/h_proj params: their grads (1e-7..1e-10) are below the default eps 1e-5
+  memory_inputs: proprio  # actor LSTM sees joint pos, last action, last reward (no point cloud)
+
+rfs:
+  noise_dims: "0:23"
+  residual_dims: "0:23"  # full residual
+
+  residual_step: 1
+
+  residual_scale: 0.01      # unused when residual_dims is empty
+
+  # BoundedRelativeJointPositionAction clamps joint positions to arm limits.
+  clip_actions: false
+
+  finger_smooth_alpha: 1.0
+
+  noise_map: gauss_to_ball
+
+  num_warmup_steps: 5
+
+eval:
+  interval: 50
+  spawn: "random_1_trial"
+  record_video: true
+  record_plots: false
