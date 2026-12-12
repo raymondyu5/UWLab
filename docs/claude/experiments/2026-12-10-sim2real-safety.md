@@ -133,3 +133,8 @@ nominal .98/.97, .60/.64 (400: .95/.95, .69/.71); rl 0.5 .96/.97, .71/.73 (.93/.
 From 400 to 550 success rises everywhere (hard .44 -> .48/.51, now matching the no-stop run) but safe success falls
 (nominal .69 -> .60), and the median peak EE speed rises (0.42 -> 0.44 nominal). The policy gets faster as it trains
 because the 0.717 m/s stop rarely binds, so safe success drifts back toward the no-stop run (.62).
+
+### Dyn-rand run finished (tillicum 614040)
+Completed its full 600M steps (733 rollouts) in 16.9 h. Training eval success: 95.4% (600), 94.3% (650), 94.2% (700).
+Safety stops ~0.5% of episodes at the end, all qd/force, none ee_v. Checkpoints up to model_000700.zip plus final model.zip.
+Curves: `logs/eval/safety_train/train_curves.png`.
