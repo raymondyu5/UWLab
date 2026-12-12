@@ -138,3 +138,10 @@ because the 0.717 m/s stop rarely binds, so safe success drifts back toward the 
 Completed its full 600M steps (733 rollouts) in 16.9 h. Training eval success: 95.4% (600), 94.3% (650), 94.2% (700).
 Safety stops ~0.5% of episodes at the end, all qd/force, none ee_v. Checkpoints up to model_000700.zip plus final model.zip.
 Curves: `logs/eval/safety_train/train_curves.png`.
+
+### Dyn-rand ckpt 700 videos (tillicum 623848)
+`logs/eval/safety_video/dyn700/dyn700_{noshift,hard}_{attempts,safety}.mp4` (32 envs, seed 1). Envs with any violation
+(reset step excluded) / successes, attempts 1/2/3, vs ckpt 400:
+- no shift: 700 viol 9/6/9 (EE 7/2/3), succ 32/32/31; 400 viol 14/8/4 (EE 4/3/3), succ 31/31/30
+- hard: 700 viol 14/10/15 (EE 13/9/9), succ 20/16/18; 400 viol 9/9/14 (EE 8/4/6), succ 16/16/15
+No force violations. More EE-speed violations at 700, as expected from the loose 0.717 m/s training stop.
