@@ -54,3 +54,6 @@ Training rollouts, mean of 10; success att1/att2/att3.
 ## Recurrent PPO from distill 300 (tillicum 627833)
 Same PPO stage (300 rollouts), init `RecurrentCubeSafety_dyn700_distill_s1_h200_623884/model_000300.zip`
 -> `logs/rfs/RecurrentCubeSafety_dyn700d300_ppo_s1_h200_627833`.
+Progress at rollout 244 (6.4 h; mean of 10 rollouts, success att1/2/3): .88/.91/.92, steps 51/45/44; a .5-1:
+.86/.90/.90. vs distill 300 .84/.92/.94 and PPO-from-d150 at the same point .85/.86/.86. Safety stops 2.3% -> 3.4%
+(rollouts 1-50 -> 201-250), vs 2.9% -> 5.3% for PPO-from-d150 over the same window.
