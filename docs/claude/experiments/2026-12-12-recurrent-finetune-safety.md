@@ -57,3 +57,6 @@ Same PPO stage (300 rollouts), init `RecurrentCubeSafety_dyn700_distill_s1_h200_
 Progress at rollout 244 (6.4 h; mean of 10 rollouts, success att1/2/3): .88/.91/.92, steps 51/45/44; a .5-1:
 .86/.90/.90. vs distill 300 .84/.92/.94 and PPO-from-d150 at the same point .85/.86/.86. Safety stops 2.3% -> 3.4%
 (rollouts 1-50 -> 201-250), vs 2.9% -> 5.3% for PPO-from-d150 over the same window.
+Final (7.9 h, rollouts 291-300): .89/.91/.91, steps 50/44/44; a .5-1: .87/.90/.90. Flat since ~rollout 100
+(.87/.91/.93). Safety stops 2.3% -> 3.7% (rollouts 251-300; last 50: qd 1299, force 2140, ee_v 2), vs 6.0% for
+PPO-from-d150. Checkpoints every 50 rollouts + model.zip.
