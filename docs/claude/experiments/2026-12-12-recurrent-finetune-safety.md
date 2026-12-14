@@ -34,3 +34,19 @@
   (0.32 -> 0.51). Training stats only; no held-out metacube eval yet.
 - Safety stops: 2.8% (distill 150) / 2.4% (distill 300) of attempt ends over the last 10 rollouts, vs ~0.5% for the
   flat ckpt 700 at the end of its training.
+
+## Recurrent PPO results (tillicum 626625, 300 rollouts from distill 150, 7.6 h)
+Training rollouts, mean of 10; success att1/att2/att3.
+| rollouts | all | a<.05 | .2-.5 | .5-1 | steps | safety stops (50-rollout window) |
+|---|---|---|---|---|---|---|
+| distill 150 (start) | .76/.84/.87 | .86/.89/.89 | .76/.84/.87 | .74/.83/.86 | 57/49/47 | 2.8% |
+| PPO 1-10 | .73/.65/.63 | .78/.73/.69 | .70/.61/.68 | .68/.60/.60 | 53/49/51 | 2.9% |
+| PPO 46-55 | .81/.86/.88 | .90/.94/.92 | .80/.85/.88 | .77/.85/.87 | 55/47/45 | 2.5% |
+| PPO 146-155 | .83/.86/.86 | .91/.92/.92 | .83/.85/.86 | .80/.83/.84 | 52/46/46 | 3.7% |
+| PPO 291-300 | .85/.87/.87 | .93/.93/.91 | .84/.87/.87 | .83/.85/.85 | 50/44/45 | 6.0% |
+| distill 300 (623884) | .84/.92/.94 | .94/.94/.95 | .83/.92/.94 | .82/.91/.93 | 57/47/44 | 2.4% |
+
+- PPO raises attempt 1 (.76 -> .85) but the cross-attempt success gain shrinks (+11 -> +2 points); the step speedup
+  stays (~6 steps). Initial dip in rollouts 1-10 (critic warmup / warm-start shift), recovered by ~50.
+- Safety stops climb steadily, 2.9% -> 6.0% of attempt ends (last 50 rollouts: qd 3581, force 2062, ee_v 4).
+- The accidental 300-rollout distillation beats PPO on attempts 2-3 with fewer stops.
