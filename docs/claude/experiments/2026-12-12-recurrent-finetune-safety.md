@@ -50,3 +50,7 @@ Training rollouts, mean of 10; success att1/att2/att3.
   stays (~6 steps). Initial dip in rollouts 1-10 (critic warmup / warm-start shift), recovered by ~50.
 - Safety stops climb steadily, 2.9% -> 6.0% of attempt ends (last 50 rollouts: qd 3581, force 2062, ee_v 4).
 - The accidental 300-rollout distillation beats PPO on attempts 2-3 with fewer stops.
+
+## Recurrent PPO from distill 300 (tillicum 627833)
+Same PPO stage (300 rollouts), init `RecurrentCubeSafety_dyn700_distill_s1_h200_623884/model_000300.zip`
+-> `logs/rfs/RecurrentCubeSafety_dyn700d300_ppo_s1_h200_627833`.
