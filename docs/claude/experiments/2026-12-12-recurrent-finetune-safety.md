@@ -85,3 +85,13 @@ Output `logs/eval/recurrent_safety/metacube/` (compare_metacube.md, heldout_{suc
 - Flat ckpt 700 collapses past a = 0.05 even with the clean base (same as flat 150 earlier).
 - Video: `logs/eval/recurrent_safety/video_ppo300/ppo300_{metacube_attempts,attempts_side_by_side}.mp4`
   (PPO ckpt 300, 32 meta-episodes; success 29/29/31).
+
+## Held-out dynamics eval (queued: tillicum 633741-3, afterok no-noise PPO 630582)
+`eval_rfs_robustness.py --dyn_rand` (new): arm PD gain scale, cube mass scale and the 1-step action delay drawn once
+per meta-episode (same for all 3 attempts). Metacube at a = 0 only (`LEVELS=0`), 300 envs x 4 trials, no safety stop.
+Policies: flat ckpt 700, noisy distill 300, noisy PPO (d300) 300, no-noise distill 300, no-noise PPO 300.
+- `dyn_indist` (633741): training ranges (gain 0.6-1.3, mass 1-3, delay p .5)
+- `dyn_soft` (633742): held-out soft/heavy/delayed (gain 0.4-0.6, mass 3-4, delay always)
+- `dyn_stiff` (633743): held-out stiff/light (gain 1.3-1.6, mass 0.5-1, no delay)
+Outputs `logs/eval/recurrent_safety/dyn_{indist,soft,stiff}/`. Smoke 633740 (32 envs, soft, no-noise distill): ran
+fine, success .84/.97/.88.
