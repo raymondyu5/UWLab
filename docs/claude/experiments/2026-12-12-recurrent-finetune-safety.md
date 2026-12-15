@@ -66,3 +66,22 @@ Same pipeline and interaction budget as the main run (distill 300 rollouts from 
 distill model_000300), but `--cube_noise 0:0`: actor and base see the clean cloud. Safety stop and dyn rand (pinned per
 meta-episode) unchanged, so memory can only help by identifying dynamics or remembering the previous attempt.
 Expectation: little cross-attempt speedup. Runs: `logs/rfs/RecurrentCubeSafety_dyn700nonoise_{distill,ppo}_s1_h200_<job>`.
+
+## Held-out metacube eval (tillicum 630495) and video (630497)
+`scripts/cluster/tillicum/eval_recurrent_safety.sbatch`: 300 envs x 4 trials = 1200 meta-episodes per policy, a level
+fixed per env (0 .. 1, 10 levels), eps fixed per meta-episode, clean base, nominal dynamics, no safety stop.
+Output `logs/eval/recurrent_safety/metacube/` (compare_metacube.md, heldout_{success,steps}.png).
+
+| policy | success att1/2/3 (mean over levels) | att1 a>=.5 | paired steps att2-att1 / att3-att1 (all; a>=.5) |
+|---|---|---|---|
+| flat ckpt 700 | .32/.32/.32 | 0 | +0.1 / -0.2 |
+| distill 300 | .88/.92/.94 | .84 | -7.0 / -8.1 (-11.6 / -12.6) |
+| PPO (from d300) ckpt 100 | .89/.92/.94 | .84 | -6.5 / -7.2 (-6.6 / -9.2) |
+| PPO (from d300) ckpt 300 | .91/.93/.93 | .86 | -6.1 / -6.3 (-7.0 / -5.8) |
+(paired steps ± ~0.8 overall, ~1.7 at a>=.5)
+
+- Held-out matches training: PPO trades cross-attempt gain for attempt-1 success; distill 300 has the biggest
+  memory effect, especially at high noise.
+- Flat ckpt 700 collapses past a = 0.05 even with the clean base (same as flat 150 earlier).
+- Video: `logs/eval/recurrent_safety/video_ppo300/ppo300_{metacube_attempts,attempts_side_by_side}.mp4`
+  (PPO ckpt 300, 32 meta-episodes; success 29/29/31).
