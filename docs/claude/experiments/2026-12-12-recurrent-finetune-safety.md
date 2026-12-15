@@ -60,3 +60,9 @@ Progress at rollout 244 (6.4 h; mean of 10 rollouts, success att1/2/3): .88/.91/
 Final (7.9 h, rollouts 291-300): .89/.91/.91, steps 50/44/44; a .5-1: .87/.90/.90. Flat since ~rollout 100
 (.87/.91/.93). Safety stops 2.3% -> 3.7% (rollouts 251-300; last 50: qd 1299, force 2140, ee_v 2), vs 6.0% for
 PPO-from-d150. Checkpoints every 50 rollouts + model.zip.
+
+## Control: no observation noise (tillicum 630577 distill -> 630582 PPO)
+Same pipeline and interaction budget as the main run (distill 300 rollouts from ckpt 700, then PPO 300 rollouts from
+distill model_000300), but `--cube_noise 0:0`: actor and base see the clean cloud. Safety stop and dyn rand (pinned per
+meta-episode) unchanged, so memory can only help by identifying dynamics or remembering the previous attempt.
+Expectation: little cross-attempt speedup. Runs: `logs/rfs/RecurrentCubeSafety_dyn700nonoise_{distill,ppo}_s1_h200_<job>`.
