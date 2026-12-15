@@ -87,6 +87,10 @@ parser.add_argument("--meta_levels", type=str, default="0,0.02,0.05,0.075,0.1,0.
 parser.add_argument("--meta_all", action="store_true", default=False,
                     help="run every condition as --meta_episodes-attempt meta-episodes (cube pose pinned, no cube noise "
                          "unless the condition adds it), so recurrent policies can adapt across attempts")
+parser.add_argument("--dyn_rand", type=str, default=None,
+                    help="dynamics drawn once per trial (meta-episode), like training --dyn_rand: 'default' (arm PD gains "
+                         "x U(0.6,1.3), cube mass x U(1,3), 1-step action delay with p=0.5) or "
+                         "'gain_lo,gain_hi,mass_lo,mass_hi,delay_p' (e.g. held-out ranges)")
 parser.add_argument("--record_pc", type=int, default=0,
                     help="pcnoise: save clean+noisy point clouds, cube and hand for envs 0..K-1 in trial 0 (for viser)")
 add_speed_args(parser)
@@ -132,6 +136,7 @@ _UWLAB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 CONTACT_N = 4.0        # N, same threshold as the cube contact obs
 TRAIN_MASS = (1.0, 2.0)
 TRAIN_FRIC = (0.3, 0.6)
+DYN = None  # set by --dyn_rand
 PUSH_PERIOD, PUSH_LEN = 10, 2  # control steps
 HAND_BODIES = ["palm_lower", "fingertip", "thumb_fingertip", "fingertip_2", "fingertip_3"]
 CONTACT_SENSORS = ["palm_lower_contact", "fingertip_contact", "thumb_fingertip_contact",
@@ -279,7 +284,17 @@ class Perturber:
         """Resample object mass/friction for this trial (training ranges unless fixed by the condition)."""
         # (the delay buffer is not cleared: the 5 warmup steps already flushed it with warmup actions)
         n = self.n
-        mass_s = self.rng.uniform(*TRAIN_MASS, size=n)
+        mass_s = self.rng.uniform(*(DYN["mass"] if DYN else TRAIN_MASS), size=n)
+        if DYN:  # arm PD gain scale and action-delay flag, same for every attempt of the meta-episode
+            from dynamics_rand import _state
+            st = _state(self.env)
+            g = torch.tensor(self.rng.uniform(*DYN["gain"], size=n), dtype=self.kp0.dtype, device=self.kp0.device)
+            g = g * self.mods.get("armgain", 1.0)
+            st["gain"].copy_(g)
+            st["delay"].copy_(torch.tensor(self.rng.uniform(size=n) < DYN["delay_p"], device=self.env.device))
+            ids = self.arm_ids
+            self.robot.write_joint_stiffness_to_sim(self.kp0[:, ids] * g[:, None], joint_ids=ids)
+            self.robot.write_joint_damping_to_sim(self.kd0[:, ids] * g[:, None], joint_ids=ids)
         fric = self.rng.uniform(*TRAIN_FRIC, size=n)
         if "mass" in self.mods:
             mass_s[:] = self.mods["mass"]
@@ -553,6 +568,14 @@ def main():
                                   fixed_noise=args_cli.fixed_noise)
         rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
     sb3_env = Sb3VecEnvWrapper(rfs_env)
+    global DYN
+    if args_cli.dyn_rand:
+        from dynamics_rand import DYN_RAND_DEFAULTS, install_action_delay
+        d = dict(DYN_RAND_DEFAULTS) if args_cli.dyn_rand == "default" else \
+            dict(zip(DYN_RAND_DEFAULTS, map(float, args_cli.dyn_rand.split(","))))
+        DYN = {"gain": (d["gain_lo"], d["gain_hi"]), "mass": (d["mass_lo"], d["mass_hi"]), "delay_p": d["delay_p"]}
+        install_action_delay(rfs_env)  # before Perturber captures env.step, so condition step chains keep it
+        print(f"[robust] dynamics per meta-episode: {DYN}", flush=True)
     pert = Perturber(isaac_env, rfs_env, meta)
     em = isaac_env.event_manager
     interval_terms = em.active_terms.get("interval", []) if isinstance(em.active_terms, dict) else []
