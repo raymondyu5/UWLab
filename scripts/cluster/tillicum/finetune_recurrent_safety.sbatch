@@ -25,6 +25,7 @@ MODE=${MODE:-distill}
 CFG=${CFG:-configs/rl/arm_reform_ppo_joint_recurrent_cfg.yaml}
 INIT=${INIT:-logs/rfs/PriorCube_reformppo_dynrand_uball_safetystop_s1_h200_614040/model_000700.zip}
 ROLLOUTS=${ROLLOUTS:-150}
+# NOISE: cube point-cloud noise range lo:hi (0:0 = no observation noise, a control for the cross-attempt speedup)
 TAG=${TAG:-dyn700}
 EXTRA=${EXTRA:-}
 TOTAL=$((ROLLOUTS * 200 * NUM_ENVS))
@@ -34,6 +35,6 @@ echo "-> logs/rfs/$RUN  (init $INIT)"
 bash scripts/cluster/tillicum/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh -p scripts/reinforcement_learning/sb3/rfs/train.py \
   --task UW-FrankaLeap-GraspCube-JointAbs-v0 --num_envs $NUM_ENVS \
   --diffusion_path logs/base/bc_cfm_pcd_cube_rfs150demos100_uball_absjoint_h16_hist4_extnoise_fast \
-  --cfg $CFG --asymmetric_ac --recurrent --meta_episodes 3 --cube_noise 0:1 --base_clean_pc --fixed_noise \
+  --cfg $CFG --asymmetric_ac --recurrent --meta_episodes 3 --cube_noise ${NOISE:-0:1} --base_clean_pc --fixed_noise \
   --safety_stop default --dyn_rand default $MODEARGS --init_from $INIT \
   --seed $SEED --total_timesteps $TOTAL $EXTRA --no_eval_video --wandb_run_name $RUN --headless"
