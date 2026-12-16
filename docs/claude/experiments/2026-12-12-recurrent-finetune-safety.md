@@ -141,3 +141,9 @@ Paired att3-att1 steps (hard): flat -0.6, noisy distill -6.7, noisy PPO -11.0, n
 - On attempt 1 no-noise PPO is the best or tied everywhere (.56 hard vs .50 noisy PPO); by attempt 3 noisy PPO
   catches up/passes (.57 vs .56 hard, .50 vs .46 at 1.25x, .39 vs .35 at 1.5x). Any-of-3: noisy PPO best through 1.25x.
 - No-noise distill is the worst under shift (below flat). PPO matters a lot for the no-noise student.
+
+### Videos: hard x1.25, distill students (tillicum 637500)
+`CONDS=<hard x1.25> VIDEO=1`, 32 meta-episodes, seed 1. `logs/eval/recurrent_safety/video_s2r125_distill/`:
+`{noisy,nonoise}_distill_h125_{grid,attempts}.mp4`. Attempts videos: noisy envs 22,25 (fail -> success on att 2/3), 0, 1;
+no-noise envs 3,8 (fail, fail, success), 2, 0. In this 32-env sample (any-step success): noisy .56/.59/.56,
+no-noise .28/.34/.47 (too few envs to read trends; use the 600-episode eval).
