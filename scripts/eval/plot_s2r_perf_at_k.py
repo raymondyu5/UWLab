@@ -13,19 +13,18 @@ K=np.arange(1,4)
 def sk(d,c,t):
     ok=[np.load(f"logs/eval/recurrent_safety/{d}/traces__{t}__{c}_att{a}.npz")["succ"].any(0) for a in K]
     return np.array([o.mean() for o in ok])
-fig,axes=plt.subplots(2,len(C),figsize=(4*len(C),7.6),sharex=True)
+fig,axes=plt.subplots(2,len(C),figsize=(4*len(C),7.6),sharex=True,sharey=True)
 for j,(d,c,cl) in enumerate(C):
     vals={t:sk(d,c,t) for _,pols in ROWS for t,_,_ in pols}
-    lo=min(v.min() for v in vals.values()); hi=max(v.max() for v in vals.values()); pad=max(0.02,(hi-lo)*0.08)
     for i,(rn,pols) in enumerate(ROWS):
         ax=axes[i,j]
         for t,l,col in pols:
             ax.plot(K,vals[t],"-o",color=col,lw=2,ms=5,label=l)
-        ax.set_ylim(lo-pad,min(1.005,hi+pad))  # same y range within a column
         ax.set_xticks(K); ax.spines[["top","right"]].set_visible(False); ax.grid(axis="y",alpha=.25)
         if i==0: ax.set_title(cl)
         if i==1: ax.set_xlabel("attempt k")
         if j==0: ax.set_ylabel(f"{rn}\nsuccess on attempt k")
         if j==0: ax.legend(frameon=False,fontsize=9,loc="lower right")
+axes[0,0].set_ylim(0.3,1.0)  # one y range for every panel
 fig.suptitle("Sim2real shifts: success on attempt k (perf@k; top: distill, bottom: PPO), 600 meta-episodes per point",fontsize=11)
 fig.tight_layout(); fig.savefig("logs/eval/recurrent_safety/s2r_perf_at_k.png",dpi=130)
