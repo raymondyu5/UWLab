@@ -1,5 +1,5 @@
 """Sim2real-shift eval: attempt-1 (dashed) and attempt-3 (solid) success vs severity, one panel for the distilled
-students and one for the PPO fine-tunes; flat ckpt 700 in both."""
+students and one for the PPO fine-tunes; flat ckpt 700 (no memory) in both, attempt 3 only."""
 import numpy as np, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 FLAT=("model_000700","flat 700 (no memory)","#9a9a9a")
 GROUPS=[("Distill",[FLAT,("RecurrentCubeSafety_dyn700_distill_s1_h200_623884__model_000300","noisy distill 300","#124690"),
@@ -16,7 +16,8 @@ fig, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True); x = np.arange(len(
 for ax, (title, pols) in zip(axes, GROUPS):
     for t, l, col in pols:
         s1, s3 = succ(t, 1), succ(t, 3)
-        ax.plot(x, s1, "--", color=col, lw=1.6, alpha=.9)
+        if t != FLAT[0]:
+            ax.plot(x, s1, "--", color=col, lw=1.6, alpha=.9)
         ax.plot(x, s3, "-o", color=col, lw=2.2, ms=5, label=l)
         ax.annotate(f"{s3[-1]:.2f}", (x[-1], s3[-1]), xytext=(6, 0), textcoords="offset points", va="center", fontsize=8, color="#333")
     ax.set_title(title); ax.set_xticks(x); ax.set_xticklabels([c for *_, c in C])
