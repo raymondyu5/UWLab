@@ -118,3 +118,9 @@ Results (any-step success; steps = first success; paired = same env, both attemp
 - Held-out soft/heavy/always-delayed is the hardest: every policy loses some success; noisy policies lose most
   (.91 -> .82). Stiff/light is about the same as the training ranges.
 - Caveat: dynamics are drawn after reset+warmup in the eval (at reset in training); no per-env breakdown by gain/delay.
+- Takeaway: flat ckpt 700 barely degrades on these held-out dynamics (.98 -> .96), so they are too easy to show
+  adaptation. Follow-up below uses the sim2real realistic shifts instead.
+
+## Sim2real realistic shifts (tillicum 635867: nominal, mild, hard; 635868: severity 1.25x, 1.5x hard)
+Same 5 policies, `CONDS=...` (`--meta_all`, a = 0, 3-attempt meta-episodes), 300 envs x 2 trials = 600 meta-episodes.
+Conditions as in 2026-12-09-sim2real-suite.md / eval_sim2real_severity.sbatch. Outputs `logs/eval/recurrent_safety/s2r_{a,b}/`.
