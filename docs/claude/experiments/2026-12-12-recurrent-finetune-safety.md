@@ -124,3 +124,20 @@ Results (any-step success; steps = first success; paired = same env, both attemp
 ## Sim2real realistic shifts (tillicum 635867: nominal, mild, hard; 635868: severity 1.25x, 1.5x hard)
 Same 5 policies, `CONDS=...` (`--meta_all`, a = 0, 3-attempt meta-episodes), 300 envs x 2 trials = 600 meta-episodes.
 Conditions as in 2026-12-09-sim2real-suite.md / eval_sim2real_severity.sbatch. Outputs `logs/eval/recurrent_safety/s2r_{a,b}/`.
+Jobs finished (28 / 19 min). Success att1/att3 (any of 3), 600 meta-episodes; table `logs/eval/recurrent_safety/s2r.md`,
+plot `s2r_recurrent.png` (`scripts/eval/plot_s2r_recurrent.py`):
+
+| condition | flat 700 | noisy distill | noisy PPO | no-noise distill | no-noise PPO |
+|---|---|---|---|---|---|
+| nominal | .99/.98 (.99) | .93/.96 (.99) | .94/.95 (.99) | .99/.97 (.99) | .99/.98 (.99) |
+| mild | .77/.75 (.88) | .69/.72 (.84) | .71/.76 (.89) | .72/.72 (.90) | .78/.79 (.90) |
+| hard | .51/.47 (.66) | .46/.54 (.67) | .50/.57 (.74) | .43/.41 (.60) | .56/.56 (.71) |
+| hard x1.25 | .40/.38 (.59) | .43/.49 (.61) | .46/.50 (.69) | .34/.34 (.51) | .48/.46 (.66) |
+| hard x1.5 | .30/.27 (.47) | .29/.33 (.46) | .32/.39 (.53) | .27/.24 (.41) | .35/.35 (.56) |
+
+Paired att3-att1 steps (hard): flat -0.6, noisy distill -6.7, noisy PPO -11.0, no-noise distill -0.1, no-noise PPO -1.5 (± ~2).
+- These shifts do break flat 700 (.99 -> .51 hard -> .30 at 1.5x). Only the noisy-trained policies improve across
+  attempts (att1 -> att3 +.05-.08 under hard/1.25x, 8-11 steps faster); no-noise policies and flat stay flat.
+- On attempt 1 no-noise PPO is the best or tied everywhere (.56 hard vs .50 noisy PPO); by attempt 3 noisy PPO
+  catches up/passes (.57 vs .56 hard, .50 vs .46 at 1.25x, .39 vs .35 at 1.5x). Any-of-3: noisy PPO best through 1.25x.
+- No-noise distill is the worst under shift (below flat). PPO matters a lot for the no-noise student.
