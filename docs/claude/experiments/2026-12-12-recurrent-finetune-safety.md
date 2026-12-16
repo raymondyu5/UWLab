@@ -86,7 +86,7 @@ Output `logs/eval/recurrent_safety/metacube/` (compare_metacube.md, heldout_{suc
 - Video: `logs/eval/recurrent_safety/video_ppo300/ppo300_{metacube_attempts,attempts_side_by_side}.mp4`
   (PPO ckpt 300, 32 meta-episodes; success 29/29/31).
 
-## Held-out dynamics eval (queued: tillicum 633741-3, afterok no-noise PPO 630582)
+## Held-out dynamics eval (tillicum 633741-3)
 `eval_rfs_robustness.py --dyn_rand` (new): arm PD gain scale, cube mass scale and the 1-step action delay drawn once
 per meta-episode (same for all 3 attempts). Metacube at a = 0 only (`LEVELS=0`), 300 envs x 4 trials, no safety stop.
 Policies: flat ckpt 700, noisy distill 300, noisy PPO (d300) 300, no-noise distill 300, no-noise PPO 300.
@@ -95,3 +95,26 @@ Policies: flat ckpt 700, noisy distill 300, noisy PPO (d300) 300, no-noise disti
 - `dyn_stiff` (633743): held-out stiff/light (gain 1.3-1.6, mass 0.5-1, no delay)
 Outputs `logs/eval/recurrent_safety/dyn_{indist,soft,stiff}/`. Smoke 633740 (32 envs, soft, no-noise distill): ran
 fine, success .84/.97/.88.
+
+No-noise PPO final (rollouts 291-300, training): success .98/.98/.98, steps 32.5/33.0/33.7.
+
+Results (any-step success; steps = first success; paired = same env, both attempts succeed, ± SE). Full tables
+`logs/eval/recurrent_safety/dyn_heldout.md`, plot `logs/eval/recurrent_safety/dyn_heldout.png`
+(`scripts/eval/plot_dyn_heldout.py`).
+
+| policy | indist succ att1/3 | soft succ att1/3 | stiff succ att1/3 | att3-att1 steps indist / soft / stiff |
+|---|---|---|---|---|
+| flat 700 | .98/.97 | .96/.95 | .97/.97 | +0.4 / +0.1 / +0.5 |
+| noisy distill 300 | .91/.95 | .82/.87 | .92/.94 | -4.5 / -4.0 / -3.6 |
+| noisy PPO 300 | .91/.94 | .84/.88 | .91/.94 | -6.1 / -5.0 / -2.3 |
+| no-noise distill 300 | .97/.97 | .94/.94 | .97/.97 | +2.5 / +0.0 / +2.1 |
+| no-noise PPO 300 | .98/.99 | .96/.97 | .98/.98 | -0.1 / +0.8 / -0.3 |
+
+- No-noise policies show no cross-attempt speedup under any dynamics, including held-out: memory isn't used for
+  dynamics identification. No-noise PPO is the best policy overall (fastest, ~32-37 steps, highest success).
+- Noisy policies still speed up across attempts at a = 0 (-2 to -6 steps), but start slower and less successful
+  (att1 .82-.92): they search on attempt 1 even with a clean cloud, then remember where the cube is. The speedup
+  comes from cube localization, not dynamics (no-noise policies get none).
+- Held-out soft/heavy/always-delayed is the hardest: every policy loses some success; noisy policies lose most
+  (.91 -> .82). Stiff/light is about the same as the training ranges.
+- Caveat: dynamics are drawn after reset+warmup in the eval (at reset in training); no per-env breakdown by gain/delay.
