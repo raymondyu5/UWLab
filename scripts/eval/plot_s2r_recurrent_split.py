@@ -8,8 +8,7 @@ GROUPS=[("Distill",[FLAT,("RecurrentCubeSafety_dyn700_distill_s1_h200_623884__mo
                  ("RecurrentCubeSafety_dyn700nonoise_ppo_s1_h200_630582__model_000300","no-noise PPO 300","#B84A0A")])]
 C=[("s2r_a","nominal","nominal"),("s2r_a","pcview+pcdrop_0.5+pcoutlier_0.005+pcoffset_0.01+pclag_1+delay_1","mild"),
    ("s2r_a","pcview+pcdrop_0.5+pcoutlier_0.01+pcoffset_0.03+pclag_2+delay_1+armgain_0.7+mass_2.5","hard"),
-   ("s2r_b","pcview+pcdrop_0.375+pcoutlier_0.0125+pcoffset_0.0375+pclag_3+delay_1+armgain_0.625+mass_2.875","hard ×1.25"),
-   ("s2r_b","pcview+pcdrop_0.25+pcoutlier_0.015+pcoffset_0.045+pclag_3+delay_2+armgain_0.55+mass_3.25","hard ×1.5")]
+   ("s2r_b","pcview+pcdrop_0.375+pcoutlier_0.0125+pcoffset_0.0375+pclag_3+delay_1+armgain_0.625+mass_2.875","hard ×1.25")]
 def succ(t, a):
     return np.array([np.load(f"logs/eval/recurrent_safety/{d}/traces__{t}__{c}_att{a}.npz")["succ"].any(0).mean() for d, c, _ in C])
 fig, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True); x = np.arange(len(C))
