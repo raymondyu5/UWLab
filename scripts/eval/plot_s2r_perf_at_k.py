@@ -1,4 +1,4 @@
-"""Sim2real-shift eval: success@k (solved in at least one of the first k attempts, k = 1..3). Rows: distill students,
+"""Sim2real-shift eval: perf@k (success rate on the k-th attempt, k = 1..3). Rows: distill students,
 PPO fine-tunes (flat ckpt 700 in both); columns: shift condition."""
 import numpy as np, matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 FLAT=("model_000700","flat 700 (no memory)","#9a9a9a")
@@ -12,7 +12,7 @@ C=[("s2r_a","nominal","nominal"),("s2r_a","pcview+pcdrop_0.5+pcoutlier_0.005+pco
 K=np.arange(1,4)
 def sk(d,c,t):
     ok=[np.load(f"logs/eval/recurrent_safety/{d}/traces__{t}__{c}_att{a}.npz")["succ"].any(0) for a in K]
-    return np.array([np.logical_or.reduce(ok[:k]).mean() for k in K])
+    return np.array([o.mean() for o in ok])
 fig,axes=plt.subplots(2,len(C),figsize=(4*len(C),7.6),sharex=True)
 for j,(d,c,cl) in enumerate(C):
     vals={t:sk(d,c,t) for _,pols in ROWS for t,_,_ in pols}
@@ -24,8 +24,8 @@ for j,(d,c,cl) in enumerate(C):
         ax.set_ylim(lo-pad,min(1.005,hi+pad))  # same y range within a column
         ax.set_xticks(K); ax.spines[["top","right"]].set_visible(False); ax.grid(axis="y",alpha=.25)
         if i==0: ax.set_title(cl)
-        if i==1: ax.set_xlabel("k (attempts)")
-        if j==0: ax.set_ylabel(f"{rn}\nsuccess within k attempts")
+        if i==1: ax.set_xlabel("attempt k")
+        if j==0: ax.set_ylabel(f"{rn}\nsuccess on attempt k")
         if j==0: ax.legend(frameon=False,fontsize=9,loc="lower right")
-fig.suptitle("Sim2real shifts: success within k attempts (top: distill, bottom: PPO), 600 meta-episodes per point",fontsize=11)
-fig.tight_layout(); fig.savefig("logs/eval/recurrent_safety/s2r_success_at_k.png",dpi=130)
+fig.suptitle("Sim2real shifts: success on attempt k (perf@k; top: distill, bottom: PPO), 600 meta-episodes per point",fontsize=11)
+fig.tight_layout(); fig.savefig("logs/eval/recurrent_safety/s2r_perf_at_k.png",dpi=130)
