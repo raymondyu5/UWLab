@@ -22,6 +22,7 @@ conditions, so startup is paid once. Every perturbation is applied at runtime:
   pcoffset_<m>        cube points shifted m metres in a random horizontal direction, fixed per trial (calibration error)
   pclag_<k>           the cloud is k control steps old (perception latency)
   pcstale_<k>         the cloud is refreshed every k control steps (low camera rate)
+  dyn_<set>           arm gain, mass and delay drawn per env from a named set of ranges (DYN_SETS below)
   Conditions compose with '+', e.g. pcview+pcoffset_0.02+pclag_1+delay_1.
   push_<k>            random pushes on the cube: every 1 s a random-direction force of k x cube weight for 0.2 s\n                      (k=1 gives ~2 m/s if unresisted, so use k <= 1)
 
@@ -137,6 +138,12 @@ CONTACT_N = 4.0        # N, same threshold as the cube contact obs
 TRAIN_MASS = (1.0, 2.0)
 TRAIN_FRIC = (0.3, 0.6)
 DYN = None  # set by --dyn_rand
+DYN_SETS = {  # dyn_<set> conditions; friction stays in the training range unless the condition sets it
+    "dyn_indist": {"gain": (0.6, 1.3), "mass": (1.0, 3.0), "delay_p": 0.5},   # training --dyn_rand default
+    "dyn_soft": {"gain": (0.4, 0.6), "mass": (3.0, 4.0), "delay_p": 1.0},     # held out: soft arm, heavy, always delayed
+    "dyn_stiff": {"gain": (1.3, 1.6), "mass": (0.5, 1.0), "delay_p": 0.0},    # held out: stiff arm, light, no delay
+    "dyn_xsoft": {"gain": (0.25, 0.4), "mass": (4.0, 5.0), "delay_p": 0.0},   # further out; use with +delay_2
+}
 PUSH_PERIOD, PUSH_LEN = 10, 2  # control steps
 HAND_BODIES = ["palm_lower", "fingertip", "thumb_fingertip", "fingertip_2", "fingertip_3"]
 CONTACT_SENSORS = ["palm_lower_contact", "fingertip_contact", "thumb_fingertip_contact",
@@ -151,6 +158,8 @@ ART_KINDS = {"pcview": "view", "pcdrop": "drop", "pcoutlier": "outlier", "pcoffs
 def parse_one(name: str):
     if name == "nominal":
         return "nominal", None
+    if name in DYN_SETS:
+        return "dynset", name
     kind, _, val = name.partition("_")
     if name in NOISE_KINDS or name == "pcview":
         return name, None
@@ -218,6 +227,11 @@ class Perturber:
             self.rfs_env.env.step = self._delayed_step
         elif "ratelimit" in self.mods:
             self.rfs_env.env.step = self._ratelimited_step
+        self.dyn = DYN_SETS[self.mods["dynset"]] if "dynset" in self.mods else DYN
+        if getattr(self.env, "_dyn_rand", None) is not None:  # left over from a dyn_* condition
+            self.env._dyn_rand["delay"].zero_()
+        if self.rfs_env.env_factors is not None:
+            self.rfs_env.env_factors.extra_delay = int(self.mods.get("delay", 0))
         self.art.configure({ART_KINDS[k]: (1.0 if v is None else v) for k, v in self.mods.items() if k in ART_KINDS})
         self.noise.pre = self.art if self.art.active else None
         self._clear_push()
@@ -284,14 +298,14 @@ class Perturber:
         """Resample object mass/friction for this trial (training ranges unless fixed by the condition)."""
         # (the delay buffer is not cleared: the 5 warmup steps already flushed it with warmup actions)
         n = self.n
-        mass_s = self.rng.uniform(*(DYN["mass"] if DYN else TRAIN_MASS), size=n)
-        if DYN:  # arm PD gain scale and action-delay flag, same for every attempt of the meta-episode
+        mass_s = self.rng.uniform(*(self.dyn["mass"] if self.dyn else TRAIN_MASS), size=n)
+        if self.dyn:  # arm PD gain scale and action-delay flag, same for every attempt of the meta-episode
             from dynamics_rand import _state
             st = _state(self.env)
-            g = torch.tensor(self.rng.uniform(*DYN["gain"], size=n), dtype=self.kp0.dtype, device=self.kp0.device)
+            g = torch.tensor(self.rng.uniform(*self.dyn["gain"], size=n), dtype=self.kp0.dtype, device=self.kp0.device)
             g = g * self.mods.get("armgain", 1.0)
             st["gain"].copy_(g)
-            st["delay"].copy_(torch.tensor(self.rng.uniform(size=n) < DYN["delay_p"], device=self.env.device))
+            st["delay"].copy_(torch.tensor(self.rng.uniform(size=n) < self.dyn["delay_p"], device=self.env.device))
             ids = self.arm_ids
             self.robot.write_joint_stiffness_to_sim(self.kp0[:, ids] * g[:, None], joint_ids=ids)
             self.robot.write_joint_damping_to_sim(self.kd0[:, ids] * g[:, None], joint_ids=ids)
@@ -398,6 +412,19 @@ def is_recurrent_zip(path: str) -> bool:
         return any(k.startswith("lstm_actor") for k in torch.load(io.BytesIO(z.read("policy.pth")), map_location="cpu"))
 
 
+def split_mode(pol: str):
+    """'<zip>@oracle' -> (zip, 'oracle'): how an RMA checkpoint gets its latent (rma.RMAModel); default 'adapt'."""
+    path, _, mode = pol.partition("@")
+    return path, mode or "adapt"
+
+
+def is_rma_zip(path: str) -> bool:
+    import io
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return any(k.startswith("adaptation.") for k in torch.load(io.BytesIO(z.read("policy.pth")), map_location="cpu"))
+
+
 class BasePolicy:
     """No RFS: zero residual, N(0, I) noise, i.e. sampling the base CFM."""
 
@@ -437,6 +464,9 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, res
         obs_dict, _ = rfs_env.reset()
         # mass/friction set after reset events and warmup; takes effect from the first policy step
         pert.on_trial_start()
+        if rfs_env.env_factors is not None:  # the obs above still has the dynamics from before on_trial_start
+            rfs_env.env_factors.dirty = True
+            obs_dict["policy"][rfs_env._env_factor_key] = rfs_env.env_factors.get()
         obs_np = _sb3_process_obs(obs_dict)
     scene = isaac_env.scene
     obj = scene["grasp_object"]
@@ -546,10 +576,11 @@ def main():
 
     policies = [p.strip() for p in args_cli.policies.split(",") if p.strip()]
     ckpts = [p for p in policies if p != "base"]
-    recurrent = {p: is_recurrent_zip(p) for p in ckpts}
+    recurrent = {p: is_recurrent_zip(split_mode(p)[0]) for p in ckpts}
+    rma = {p: is_rma_zip(split_mode(p)[0]) for p in ckpts}
     conds = [c.strip() for c in args_cli.conditions.split(",") if c.strip()]
     use_meta = any(recurrent.values()) or any(c.startswith("metacube") for c in conds) or args_cli.meta_all
-    asym = (True if any(recurrent.values()) else resolve_asymmetric_ac(False, rfs_cfg, ckpts[0])) if ckpts else False
+    asym = (True if any(recurrent.values()) else resolve_asymmetric_ac(False, rfs_cfg, split_mode(ckpts[0])[0])) if ckpts else False
     rfs_env = RFSWrapper.from_cfg(
         env, diffusion_path=args_cli.diffusion_path or eval_cfg["diffusion_path"], rfs_cfg=rfs_cfg, gamma=ppo_cfg["gamma"],
         noise_dims=parse_dims(rfs_cfg["noise_dims"]), residual_dims=parse_dims(rfs_cfg.get("residual_dims") or ""),
@@ -562,6 +593,9 @@ def main():
         from uwlab.render.warp_viewport import WarpViewport, WarpViewportCfg
         _VIEWPORTS = [WarpViewport(isaac_env, WarpViewportCfg(env_index=i, width=_VW, height=_VH))
                       for i in range(min(args_cli.video_envs, args_cli.num_envs))]
+    if any(rma.values()):
+        from rma import EnvFactors
+        rfs_env.attach_env_factors(EnvFactors(isaac_env))
     meta = None
     if use_meta:
         meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True,
@@ -576,6 +610,9 @@ def main():
         DYN = {"gain": (d["gain_lo"], d["gain_hi"]), "mass": (d["mass_lo"], d["mass_hi"]), "delay_p": d["delay_p"]}
         install_action_delay(rfs_env)  # before Perturber captures env.step, so condition step chains keep it
         print(f"[robust] dynamics per meta-episode: {DYN}", flush=True)
+    elif any("dynset" in parse_condition(c) for c in conds):
+        from dynamics_rand import install_action_delay
+        install_action_delay(rfs_env)
     pert = Perturber(isaac_env, rfs_env, meta)
     em = isaac_env.event_manager
     interval_terms = em.active_terms.get("interval", []) if isinstance(em.active_terms, dict) else []
@@ -585,6 +622,7 @@ def main():
 
     os.makedirs(args_cli.output_dir, exist_ok=True)
     res_path = os.path.join(args_cli.output_dir, "results.jsonl")
+    extra_keys = meta is not None or rfs_env.env_factors is not None
     for pol in policies:
         if pol == "base":
             model, tag = BasePolicy(rfs_env), "base"
@@ -596,15 +634,27 @@ def main():
             tag = os.path.basename(os.path.dirname(pol)) + "__" + os.path.splitext(os.path.basename(pol))[0]
             if args_cli.memory_ablation != "none":
                 tag += f"__mem{args_cli.memory_ablation}"
+        elif rma[pol]:
+            import gymnasium as _gym
+            from rma import RMAModel, RMAPolicy
+            path, mode = split_mode(pol)
+            co = portable_custom_objects(path)
+            co["policy_class"] = RMAPolicy
+            co["observation_space"] = _gym.spaces.Dict(
+                {k: v for k, v in sb3_env.observation_space.spaces.items() if not k.startswith("meta_")})
+            co["action_space"] = sb3_env.action_space
+            model = RMAModel(PPO.load(path, env=None, custom_objects=co, print_system_info=False, device=rfs_env.device), mode)
+            tag = os.path.basename(os.path.dirname(path)) + "__" + os.path.splitext(os.path.basename(path))[0] + f"__{mode}"
         else:
             # with meta-episodes the env obs has extra meta_* keys, so skip SB3's space check and filter keys instead
-            co = portable_custom_objects(pol, None if meta is not None else sb3_env)
+            co = portable_custom_objects(pol, None if extra_keys else sb3_env)
             if asym:
                 co["policy_class"] = AsymmetricActorCriticPolicy
-            if meta is not None:  # flat policy: its own (pre-meta) obs space = the env's minus the meta_* keys
+            if extra_keys:  # flat policy: its own obs space = the env's minus the meta_* / RMA keys
                 import gymnasium as _gym
                 co["observation_space"] = _gym.spaces.Dict(
-                    {k: v for k, v in sb3_env.observation_space.spaces.items() if not k.startswith("meta_")})
+                    {k: v for k, v in sb3_env.observation_space.spaces.items()
+                     if not k.startswith("meta_") and k != getattr(rfs_env, "_env_factor_key", None)})
                 co["action_space"] = sb3_env.action_space
             model = FlatModel(PPO.load(pol, env=None, custom_objects=co, print_system_info=False,
                                        device=rfs_env.device))

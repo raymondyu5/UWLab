@@ -160,6 +160,9 @@ class RFSWrapper:
         self.last_substep_frames: list | None = None
         self._collect_substep_frames: bool = False
 
+        # Optional true-dynamics provider (rma.EnvFactors), set via attach_env_factors().
+        self.env_factors = None
+
         # Optional meta-episode manager (meta_episode.MetaEpisodeManager), set via attach_meta().
         self.meta = None
         self.last_inner_reset: torch.Tensor | None = None  # any env reset during the last step() (inner or meta)
@@ -341,7 +344,17 @@ class RFSWrapper:
         if self.teacher_obs:
             space.spaces["teacher_pcd_emb"] = box(self.policy.pcd_feat_dim)
 
+    def attach_env_factors(self, provider) -> None:
+        """RMA: add the true dynamics of each env to the PPO obs (privileged). Call before building the SB3 vec env."""
+        from rma import ENV_FACTOR_KEY
+        self.env_factors, self._env_factor_key = provider, ENV_FACTOR_KEY
+        space = self.env.unwrapped.single_observation_space["policy"]
+        space.spaces[ENV_FACTOR_KEY] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(provider.get().shape[1],),
+                                                      dtype=np.float32)
+
     def _add_meta_obs(self, out: dict) -> dict:
+        if self.env_factors is not None:
+            out["policy"][self._env_factor_key] = self.env_factors.get()
         if self.meta is None:
             return out
         m = self.meta
@@ -885,6 +898,8 @@ class RFSWrapper:
         # Reset formatter history for envs that auto-reset during this PPO step.
         # Use zeros for their past_actions update to match episode-start behavior.
         has_reset = bool(any_reset.any())  # single GPU->CPU sync, reused below
+        if has_reset and self.env_factors is not None:
+            self.env_factors.dirty = True  # dynamics are redrawn at resets
         warmed = False
         if has_reset and self.warmup_on_auto_reset:
             warmed = self._warmup_after_auto_reset(any_reset)
@@ -1011,6 +1026,8 @@ class RFSWrapper:
 
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
+        if self.env_factors is not None:
+            self.env_factors.dirty = True
         self.last_obs = obs
         self._last_step_reward = None
         self._ep_rewards.zero_()

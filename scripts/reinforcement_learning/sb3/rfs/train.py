@@ -91,6 +91,11 @@ parser.add_argument("--safety_stop", type=str, default=None,
 parser.add_argument("--dyn_rand", type=str, default=None,
                     help="Per-episode dynamics randomization: 'default' (arm PD gains x U(0.6,1.3), object mass x U(1,3), "
                          "1-step action delay with p=0.5) or 'gain_lo,gain_hi,mass_lo,mass_hi,delay_p'. See dynamics_rand.py.")
+parser.add_argument("--rma", action="store_true", default=False,
+                    help="RMA phase 1 (rma.py): the actor also gets a latent of the true dynamics, encoder trained by PPO. "
+                         "Needs --asymmetric_ac and --dyn_rand default.")
+parser.add_argument("--rma_adapt", type=str, default=None,
+                    help="RMA phase 2: phase-1 .zip; freezes it and trains the adaptation module (latent from history).")
 parser.add_argument("--total_timesteps", type=int, default=600_000_000)
 parser.add_argument("--per_episode_noise", action="store_true", default=False,
                     help="Resample the cube noise level at every episode (attempt), not once per meta-episode.")
@@ -341,6 +346,12 @@ def main():
     if args_cli.dyn_rand:
         from dynamics_rand import install_action_delay
         install_action_delay(rfs_env)
+    if args_cli.rma or args_cli.rma_adapt:
+        assert args_cli.asymmetric_ac and args_cli.dyn_rand == "default" and use_gpu_buffer, \
+            "RMA needs --asymmetric_ac, --dyn_rand default (the factor normalization assumes it) and gpu_buffer"
+        assert not (args_cli.recurrent or args_cli.meta_episodes or args_cli.distributed or reg_cfg)
+        from rma import EnvFactors
+        rfs_env.attach_env_factors(EnvFactors(env.unwrapped))
     rfs_env.enable_metrics_cache = True  # RFSEvalCallback._on_step logs train success from it
 
     meta = None
@@ -465,13 +476,21 @@ def main():
                   f"dagger beta {args_cli.dagger_beta} over {args_cli.dagger_beta_rollouts} rollouts")
     else:
         policy_cls = AsymmetricActorCriticPolicy if args_cli.asymmetric_ac else "MultiInputPolicy"
-        agent = RegularizedPPO(
+        algo_cls = RegularizedPPO
+        if args_cli.rma or args_cli.rma_adapt:
+            from rma import RMAAdapt, RMAPolicy
+            policy_cls = RMAPolicy
+            algo_cls = RMAAdapt if args_cli.rma_adapt else RegularizedPPO
+        agent = algo_cls(
             policy_cls,
             sb3_env,
             **agent_kwargs,
             rollout_buffer_class=GpuDictRolloutBuffer,
             rollout_buffer_kwargs={"gpu_buffer": use_gpu_buffer},
         )
+        if args_cli.rma_adapt:
+            assert args_cli.checkpoint is None
+            agent.init_from_phase1(args_cli.rma_adapt)
         if args_cli.checkpoint is not None:
             agent = RegularizedPPO.load(args_cli.checkpoint, env=sb3_env, print_system_info=True)
 
@@ -528,7 +547,10 @@ def main():
     if args_cli.safety_stop:
         callbacks.append(WandbSafetyStopCallback(env))
     if is_rank0:
-        if meta is not None:
+        if args_cli.rma_adapt:
+            from rma import RMAAdaptCallback
+            callbacks.append(RMAAdaptCallback(rfs_env, log_dir, eval_interval))
+        elif meta is not None:
             # RFSEvalCallback resets the env (would break meta-episodes / LSTM state): log from training rollouts instead
             callbacks.append(MetaTrainLogCallback(rfs_env, log_dir=log_dir, save_interval=eval_interval,
                                                   curriculum_rollouts=args_cli.noise_curriculum))
