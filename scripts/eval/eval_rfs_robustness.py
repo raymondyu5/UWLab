@@ -544,6 +544,30 @@ def run_trial(rfs_env, isaac_env, model, pert, frames_out=None, pc_out=None, res
     return out, obs_np
 
 
+def retry_io(fn, tries: int = 30, wait: float = 60.0):
+    """Run a file write again if it fails: the shared cluster filesystem is sometimes briefly full."""
+    for i in range(tries):
+        try:
+            return fn()
+        except OSError as e:
+            if i == tries - 1:
+                raise
+            print(f"[robust] write failed ({e}); retry {i + 1}/{tries - 1} in {wait:.0f}s", flush=True)
+            time.sleep(wait)
+
+
+def append_line(path: str, line: str):
+    """Append one line; a failed write is rolled back so that a retry cannot leave a partial line."""
+    size = os.path.getsize(path) if os.path.exists(path) else 0
+    try:
+        with open(path, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        if os.path.exists(path):
+            os.truncate(path, size)
+        raise
+
+
 def main():
     eval_cfg = yaml.safe_load(open(args_cli.eval_cfg))
     cfg = yaml.safe_load(open(os.path.join(_UWLAB_DIR, args_cli.rfs_cfg)))
@@ -697,13 +721,12 @@ def main():
               cname = f"{cond}_att{att + 1}" if n_att > 1 else cond
               T = min(x["succ"].shape[0] for x in traces)
               tr = {k: np.concatenate([x[k][:T] for x in traces], axis=1) for k in traces[0]}  # pc_alpha: (1, N_total)
-              np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cname}.npz"), **tr)
+              retry_io(lambda: np.savez_compressed(os.path.join(args_cli.output_dir, f"traces__{tag}__{cname}.npz"), **tr))
               s = summarize(episode_metrics(tr))
               s.update(policy=tag, policy_path=pol, condition=cname, seconds=round(time.time() - t0, 1))
               if pert.art.active:
                   s["pc_artifacts"] = {k: round(v, 4) for k, v in pert.art.stats.items()}
-              with open(res_path, "a") as f:
-                f.write(json.dumps(s) + "\n")
+              retry_io(lambda: append_line(res_path, json.dumps(s)))
               print(f"[robust] {tag:16s} {cname:14s} succ {s['success']:.3f} ever {s['success_ever']:.3f} "
                   f"first_try {s['first_try']:.3f} ft_reach {s['first_try_reach']:.3f} ft_lift {s['first_try_lift']:.3f} reaches {s['n_reach']:.2f} "
                   f"interrupted {s['n_interrupted']} "

@@ -23,3 +23,6 @@ bash scripts/cluster/tillicum/run_in_container.sh "PYTHONUNBUFFERED=1 ./uwlab.sh
   --diffusion_path logs/base/bc_cfm_pcd_cube_rfs150demos100_uball_absjoint_h16_hist4_extnoise_fast \
   --policies $RFS,$RMA,$RMA@oracle,$RMA@mean --conditions ${CONDS:-$SETS,$SWEEP} \
   --num_envs ${NUM_ENVS:-1024} --num_trials ${NUM_TRIALS:-2} --seed 1 --output_dir $OUT --headless"
+# Isaac exits 0 even after a Python crash: fail the job if any policy x condition cell is missing
+C=${CONDS:-$SETS,$SWEEP}; want=$((4 * $(echo "$C" | tr ',' '\n' | wc -l))); got=$(cat $OUT/results.jsonl 2>/dev/null | wc -l)
+echo "[eval_rma] $got / $want cells"; [ "$got" -ge "$want" ]
