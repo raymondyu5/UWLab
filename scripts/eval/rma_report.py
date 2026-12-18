@@ -1,0 +1,98 @@
+"""RMA vs RFS dynamics eval (scripts/cluster/tillicum/eval_rma.sbatch): table + figure with success and safe success.
+
+Single-episode traces. A violation is any step whose peak exceeds a fixed limit; safe success = the episode reaches
+success before (or at the step of) its first violation (a real robot would have stopped at the violation).
+Limits: "train" = the safety stop used in training, "strict" = the base-derived eval limits (EE .478 m/s, qd .775 x hw).
+
+Usage: rma_report.py --dir logs/eval/rma/main_638292_r2 [--out <prefix>]
+"""
+
+import argparse
+import glob
+import json
+import os
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+
+KEYS = ("qd_frac", "qdd_frac", "ee_v", "f_hand_table", "f_arm_table")
+LIMITS = {"train": {"qd_frac": 1.163, "ee_v": 0.717, "f_hand_table": 58.0},
+          "strict": {"qd_frac": 0.775, "ee_v": 0.478, "f_hand_table": 58.0}}
+# label, color (palette: main method blue, baseline grey, oracle pink, variant orange)
+POLS = [("model_000700", "RFS 700", "#8C8C8C"), ("__adapt", "RMA (adaptation module)", "#124690"),
+        ("__mean", "RMA (constant latent)", "#B84A0A"), ("__oracle", "RMA (true latent)", "#E97BA4")]
+PANELS = [("Joint ranges", ["dyn_indist", "dyn_soft", "dyn_stiff", "dyn_xsoft+delay_2"],
+           ["in range", "soft", "stiff", "x-soft\n+delay 2"]),
+          ("Object mass (x nominal; train 1-3)", ["nominal", "mass_3", "mass_4", "mass_5"], ["1-2", "3", "4", "5"]),
+          ("Arm gain (train 0.6-1.3)", ["armgain_0.25", "armgain_0.4", "armgain_0.6", "armgain_1.3", "armgain_2"],
+           ["0.25", "0.4", "0.6", "1.3", "2"]),
+          ("Action delay (steps; train 0-1)", ["nominal", "delay_1", "delay_2", "delay_3"], ["0", "1", "2", "3"]),
+          ("Friction (train 0.3-0.6)", ["nominal", "fric_0.3", "fric_0.2", "fric_0.1"], [".3-.6", ".3", ".2", ".1"])]
+
+
+def trace(d, key, cond):
+    p = [p for p in glob.glob(os.path.join(glob.escape(d), f"traces__*__{glob.escape(cond)}.npz"))
+         if os.path.basename(p)[len("traces__"):].split("__" + cond + ".npz")[0].endswith(key)
+         or (key == "model_000700" and os.path.basename(p) == f"traces__model_000700__{cond}.npz")]
+    assert len(p) == 1, (key, cond, p)
+    return np.load(p[0])
+
+
+def metrics(z):
+    succ, saf = z["succ"].astype(bool), z["safety"]
+    T = succ.shape[0]
+    first_s = np.where(succ.any(0), succ.argmax(0), T)
+    out = {"success": succ[-1].mean(), "success_ever": succ.any(0).mean()}
+    for name, lim in LIMITS.items():
+        bad = np.zeros_like(succ)
+        for k, v in lim.items():
+            bad |= np.nan_to_num(saf[..., KEYS.index(k)], nan=0.0) > v
+        first_v = np.where(bad.any(0), bad.argmax(0), T)
+        out[f"viol_{name}"] = bad.any(0).mean()
+        out[f"safe_success_{name}"] = ((first_s < T) & (first_s <= first_v)).mean()
+    return {k: float(v) for k, v in out.items()}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+    out = args.out or os.path.join(args.dir, "rma_report")
+    conds = list(dict.fromkeys(c for _, cs, _ in PANELS for c in cs))
+    res = {key: {c: metrics(trace(args.dir, key, c)) for c in conds} for key, _, _ in POLS}
+    json.dump(res, open(out + ".json", "w"), indent=1)
+    cols = ["success", "success_ever", "safe_success_train", "safe_success_strict", "viol_strict"]
+    for m in cols:
+        print(f"\n{m}\n{'condition':18s}" + "".join(f"{lab[:14]:>16s}" for _, lab, _ in POLS))
+        for c in conds:
+            print(f"{c:18s}" + "".join(f"{res[k][c][m]:16.3f}" for k, _, _ in POLS))
+    n = 2048
+    for metric, ylab in [("success", "end success"), ("safe_success_strict", "safe success (strict limits)")]:
+        fig, axes = plt.subplots(1, len(PANELS), figsize=(4.0 * len(PANELS), 3.6), sharey=True,
+                                 gridspec_kw={"width_ratios": [len(cs) for _, cs, _ in PANELS]})
+        for ax, (title, cs, labs) in zip(axes, PANELS):
+            x = np.arange(len(cs))
+            w = 0.8 / len(POLS)
+            for i, (k, lab, col) in enumerate(POLS):
+                y = np.array([res[k][c][metric] for c in cs])
+                se = np.sqrt(y * (1 - y) / n)
+                ax.bar(x + (i - (len(POLS) - 1) / 2) * w, y, w, yerr=1.96 * se, color=col, label=lab,
+                       error_kw={"elinewidth": 0.6, "capsize": 0})
+            ax.set_xticks(x, labs)
+            ax.set_title(title, fontsize=10)
+            ax.set_ylim(0, 1)
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].set_ylabel(ylab)
+        axes[0].legend(fontsize=8, loc="lower left", frameon=False)
+        fig.suptitle(f"RMA vs RFS 700 under dynamics shift ({ylab}; {n} episodes per bar, 95% CI)", fontsize=11)
+        fig.tight_layout()
+        fig.savefig(f"{out}_{metric}.png", dpi=150)
+        print("->", f"{out}_{metric}.png")
+
+
+if __name__ == "__main__":
+    main()
