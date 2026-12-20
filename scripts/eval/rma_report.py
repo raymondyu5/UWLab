@@ -61,6 +61,7 @@ def main():
     ap.add_argument("--dir", required=True)
     ap.add_argument("--out", default=None)
     ap.add_argument("--no_oracle", action="store_true", help="figure without the true-latent bars")
+    ap.add_argument("--summary", action="store_true", help="one figure: mean over all conditions, without true latent")
     args = ap.parse_args()
     out = args.out or os.path.join(args.dir, "rma_report")
     conds = list(dict.fromkeys(c for _, cs, _ in PANELS for c in cs))
@@ -72,6 +73,9 @@ def main():
         for c in conds:
             print(f"{c:18s}" + "".join(f"{res[k][c][m]:16.3f}" for k, _, _ in POLS))
     n = 2048
+    if args.summary:
+        plot_summary(res, conds, [p for p in POLS if p[0] != "__oracle"], n, f"{out}_summary.png")
+        return
     if args.no_oracle:
         plot_rows(res, [p for p in POLS if p[0] != "__oracle"], n, f"{out}_no_oracle.png")
         return
@@ -121,6 +125,33 @@ def plot_rows(res, pols, n, path):
     fig.legend(h, l, loc="upper center", ncol=len(pols), frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.95))
     fig.suptitle(f"RFS 700 vs RMA under dynamics shift ({n} episodes per bar, 95% CI)", fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.92))
+    fig.savefig(path, dpi=150)
+    print("->", path)
+
+
+def plot_summary(res, conds, pols, n, path):
+    """Mean over all (unique) conditions, equally weighted; 95% CI from the per-condition binomial errors."""
+    metrics = [("success", "end success"), ("success_ever", "success ever")]
+    fig, ax = plt.subplots(figsize=(6.6, 3.6))
+    w = 0.8 / len(pols)
+    for i, (k, lab, col) in enumerate(pols):
+        ys, es = [], []
+        for m, _ in metrics:
+            y = np.array([res[k][c][m] for c in conds])
+            ys.append(y.mean())
+            es.append(1.96 * np.sqrt((y * (1 - y) / n).sum()) / len(y))
+        xs = np.arange(len(metrics)) + (i - (len(pols) - 1) / 2) * w
+        ax.bar(xs, ys, w, yerr=es, color=col, label=lab, error_kw={"elinewidth": 0.8, "capsize": 0})
+        for x, y in zip(xs, ys):
+            ax.text(x, y + 0.01, f"{y:.3f}", ha="center", va="bottom", fontsize=7)
+        print(f"{lab:26s}" + "".join(f"  {m} {y:.3f} +- {e:.3f}" for (m, _), y, e in zip(metrics, ys, es)))
+    ax.set_xticks(np.arange(len(metrics)), [lab for _, lab in metrics])
+    ax.set_ylim(0, 1.08)
+    ax.set_ylabel(f"mean over {len(conds)} dynamics conditions")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False)
+    ax.set_title("RFS 700 vs RMA, all dynamics conditions", fontsize=10)
+    fig.tight_layout()
     fig.savefig(path, dpi=150)
     print("->", path)
 
