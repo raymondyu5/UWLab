@@ -46,6 +46,9 @@ def metrics(z):
     T = succ.shape[0]
     first_s = np.where(succ.any(0), succ.argmax(0), T)
     out = {"success": succ[-1].mean(), "success_ever": succ.any(0).mean()}
+    st = first_s[first_s < T].astype(float)  # control steps to first success, over episodes that ever succeed
+    out["steps_to_success"] = st.mean() if len(st) else np.nan
+    out["steps_to_success_se"] = st.std(ddof=1) / np.sqrt(len(st)) if len(st) > 1 else np.nan
     for name, lim in LIMITS.items():
         bad = np.zeros_like(succ)
         for k, v in lim.items():
@@ -62,6 +65,7 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--no_oracle", action="store_true", help="figure without the true-latent bars")
     ap.add_argument("--summary", action="store_true", help="one figure: mean over all conditions, without true latent")
+    ap.add_argument("--steps", action="store_true", help="steps to first success per condition, without true latent")
     args = ap.parse_args()
     out = args.out or os.path.join(args.dir, "rma_report")
     conds = list(dict.fromkeys(c for _, cs, _ in PANELS for c in cs))
@@ -73,6 +77,9 @@ def main():
         for c in conds:
             print(f"{c:18s}" + "".join(f"{res[k][c][m]:16.3f}" for k, _, _ in POLS))
     n = 2048
+    if args.steps:
+        plot_steps(res, conds, [p for p in POLS if p[0] != "__oracle"], f"{out}_steps.png")
+        return
     if args.summary:
         plot_summary(res, conds, [p for p in POLS if p[0] != "__oracle"], n, f"{out}_summary.png")
         return
@@ -152,6 +159,40 @@ def plot_summary(res, conds, pols, n, path):
     ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False)
     ax.set_title("RFS 700 vs RMA, all dynamics conditions", fontsize=10)
     fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    print("->", path)
+
+
+def plot_steps(res, conds, pols, path):
+    """Mean control steps to first success (episodes that ever succeed), per condition plus the mean over all."""
+    panels = [("All conditions (mean)", None, [""])] + PANELS
+    fig, axes = plt.subplots(1, len(panels), figsize=(3.6 * len(panels), 3.6), sharey=True,
+                             gridspec_kw={"width_ratios": [max(len(cs or [0]), 1.5) for _, cs, _ in panels]})
+    w = 0.8 / len(pols)
+    for ax, (title, cs, labs) in zip(axes, panels):
+        for i, (k, lab, col) in enumerate(pols):
+            if cs is None:
+                v = np.array([res[k][c]["steps_to_success"] for c in conds])
+                y, e = np.array([v.mean()]), np.array([1.96 * np.sqrt(sum(res[k][c]["steps_to_success_se"] ** 2
+                                                                         for c in conds)) / len(conds)])
+                x = np.zeros(1)
+            else:
+                y = np.array([res[k][c]["steps_to_success"] for c in cs])
+                e = 1.96 * np.array([res[k][c]["steps_to_success_se"] for c in cs])
+                x = np.arange(len(cs))
+            ax.bar(x + (i - (len(pols) - 1) / 2) * w, y, w, yerr=e, color=col, label=lab,
+                   error_kw={"elinewidth": 0.6, "capsize": 0})
+            if cs is None:
+                ax.text(x[0] + (i - (len(pols) - 1) / 2) * w, y[0] + 1, f"{y[0]:.1f}", ha="center", fontsize=7)
+                print(f"{lab:26s} mean steps to success {y[0]:.2f} +- {e[0]:.2f}")
+        ax.set_xticks(np.arange(len(labs)), labs)
+        ax.set_title(title, fontsize=10)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("steps to first success\n(episodes that succeed)")
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", ncol=len(pols), frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.92))
+    fig.suptitle("Steps to success under dynamics shift (lower is faster; 95% CI)", fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.88))
     fig.savefig(path, dpi=150)
     print("->", path)
 
