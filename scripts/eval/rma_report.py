@@ -60,6 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--no_oracle", action="store_true", help="figure without the true-latent bars")
     args = ap.parse_args()
     out = args.out or os.path.join(args.dir, "rma_report")
     conds = list(dict.fromkeys(c for _, cs, _ in PANELS for c in cs))
@@ -71,6 +72,9 @@ def main():
         for c in conds:
             print(f"{c:18s}" + "".join(f"{res[k][c][m]:16.3f}" for k, _, _ in POLS))
     n = 2048
+    if args.no_oracle:
+        plot_rows(res, [p for p in POLS if p[0] != "__oracle"], n, f"{out}_no_oracle.png")
+        return
     for metric, ylab in [("success", "end success"), ("safe_success_strict", "safe success (strict limits)")]:
         fig, axes = plt.subplots(1, len(PANELS), figsize=(4.0 * len(PANELS), 3.6), sharey=True,
                                  gridspec_kw={"width_ratios": [len(cs) for _, cs, _ in PANELS]})
@@ -92,6 +96,33 @@ def main():
         fig.tight_layout()
         fig.savefig(f"{out}_{metric}.png", dpi=150)
         print("->", f"{out}_{metric}.png")
+
+
+def plot_rows(res, pols, n, path):
+    """One row per metric (end success, success ever), one panel per dynamics factor."""
+    rows = [("success", "end success"), ("success_ever", "success ever")]
+    fig, axes = plt.subplots(len(rows), len(PANELS), figsize=(4.0 * len(PANELS), 3.4 * len(rows)), sharey=True,
+                             gridspec_kw={"width_ratios": [len(cs) for _, cs, _ in PANELS]}, squeeze=False)
+    w = 0.8 / len(pols)
+    for ri, (metric, ylab) in enumerate(rows):
+        for ax, (title, cs, labs) in zip(axes[ri], PANELS):
+            x = np.arange(len(cs))
+            for i, (k, lab, col) in enumerate(pols):
+                y = np.array([res[k][c][metric] for c in cs])
+                ax.bar(x + (i - (len(pols) - 1) / 2) * w, y, w, yerr=1.96 * np.sqrt(y * (1 - y) / n), color=col,
+                       label=lab, error_kw={"elinewidth": 0.6, "capsize": 0})
+            ax.set_xticks(x, labs)
+            ax.set_ylim(0, 1)
+            ax.spines[["top", "right"]].set_visible(False)
+            if ri == 0:
+                ax.set_title(title, fontsize=10)
+        axes[ri, 0].set_ylabel(ylab)
+    h, l = axes[0, 0].get_legend_handles_labels()
+    fig.legend(h, l, loc="upper center", ncol=len(pols), frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.95))
+    fig.suptitle(f"RFS 700 vs RMA under dynamics shift ({n} episodes per bar, 95% CI)", fontsize=11)
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    fig.savefig(path, dpi=150)
+    print("->", path)
 
 
 if __name__ == "__main__":
