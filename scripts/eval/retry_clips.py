@@ -83,17 +83,21 @@ def main():
                 d = ImageDraw.Draw(img)
                 n_r = sum(s <= t for s in reaches[a][i])
                 dist = float(trs[a]["d_hand"][t, i, 1:].mean())
-                succ = bool(trs[a]["succ"][: t + 1, i].any())
+                succ_now = bool(trs[a]["succ"][t, i])
+                st = np.flatnonzero(trs[a]["succ"][: t + 1, i])
                 retry_now = any(0 < k and s <= t < s + 8 for k, s in enumerate(reaches[a][i]))
                 d.rectangle([0, 0, pw, int(pw / 22 * 3.6)], fill=(0, 0, 0))
                 d.text((6, 3), f"env {i}  attempt {a + 1}  t={t}", fill=(255, 255, 255), font=f_big)
                 col = (255, 80, 80) if retry_now else (255, 255, 255)
-                d.text((6, 3 + pw // 18), f"reach #{n_r}  (retries this attempt: {retries[i, a]})", fill=col, font=f_small)
+                d.text((6, 3 + pw // 18), f"reach #{n_r}  retries so far: {max(n_r - 1, 0)}  (attempt total {retries[i, a]})",
+                       fill=col, font=f_small)
                 near = dist < DEFAULTS["reach_near"]
                 d.text((6, 3 + 2 * pw // 18), f"fingertip-cube {100 * dist:4.1f} cm  (reach <12, leave >20)",
                        fill=(120, 220, 255) if near else (200, 200, 200), font=f_small)
-                if succ:
+                if succ_now:
                     d.text((pw - 6 - pw // 4, 3), "SUCCESS", fill=(90, 230, 90), font=f_big)
+                elif len(st):
+                    d.text((pw - 6 - pw // 3, 3), f"succeeded t={st[0]}", fill=(230, 200, 90), font=f_small)
                 if retry_now:
                     d.rectangle([1, 1, pw - 2, ph - 2], outline=(255, 60, 60), width=4)
                 gr, gc = divmod(j, gcols)

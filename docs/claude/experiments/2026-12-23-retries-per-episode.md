@@ -30,3 +30,10 @@ Mean retries per episode, attempt 1 / 2 / 3 (se ~.03):
 - No-noise ICL behaves like RFS: flat across attempts, lowest retries without shift, highest under hard x1.25/x1.5.
 - Feedback available to the memory: joint positions, previous action, symlog previous reward (grasp +1, lift +5,
   success +10), attempt one-hot, reset flag. No explicit retry penalty or attempt-outcome signal.
+
+## Videos (tillicum 682129, 32 meta-episodes, seed 1, nominal + hard)
+`logs/eval/retries/video/retries__{rfs,icl}__hard.mp4` (`scripts/eval/retry_clips.py`): 6 envs each (4 with the most
+retries, 2 with none), all 3 attempts, half speed, labelled with reach count, live fingertip-cube distance, success.
+Checked frames: misses are real (hand closes over the cube, lifts without it, re-approaches). Some counted retries come
+after a success (lift, drop, re-grasp): nominal RFS 28% / ICL 14% of retries, hard RFS 15% / ICL 5%. Use
+retries_to_succ (retries before the first success) to exclude them.
