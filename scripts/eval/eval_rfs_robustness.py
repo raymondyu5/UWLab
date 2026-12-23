@@ -65,10 +65,11 @@ parser.add_argument("--num_trials", type=int, default=2)
 parser.add_argument("--seed", type=int, default=1)
 parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
-parser.add_argument("--memory_ablation", type=str, default="none", choices=["none", "reset", "shuffle", "onehot1"],
+parser.add_argument("--memory_ablation", type=str, default="none", choices=["none", "reset", "shuffle", "onehot1", "fresh"],
                     help="recurrent policies, metacube: what the policy carries into attempts 2+. reset: zero LSTM "
                          "state; shuffle: LSTM state of the env len(meta_levels) away (same noise level, different "
-                         "cube pose); onehot1: keep memory but feed the attempt-1 one-hot. Tag gets __mem<mode>.")
+                         "cube pose); onehot1: keep memory but feed the attempt-1 one-hot; fresh: reset + onehot1 (every "
+                         "attempt looks like attempt 1: no history across attempts). Tag gets __mem<mode>.")
 parser.add_argument("--video_envs", type=int, default=4,
                     help="with UWLAB_RENDER_BACKEND=warp: number of envs (0..K-1) rendered side by side, 4 per row; "
                          "also writes <video>.json with the attempt and success of every frame")
@@ -371,13 +372,13 @@ class RecurrentModel:
     def begin_attempt(self, att):
         """Called before attempt att (0-based) > 0 of a meta-episode: apply the memory ablation."""
         self.att = att
-        if self.ablation == "reset":
+        if self.ablation in ("reset", "fresh"):
             self.state, self.start = None, True
         elif self.ablation == "shuffle" and self.state is not None:
             self.state = tuple(torch.roll(x, self.shift, dims=1) for x in self.state)
 
     def predict(self, obs, deterministic=False):
-        if self.ablation == "onehot1" and self.att > 0:
+        if self.ablation in ("onehot1", "fresh") and self.att > 0:
             obs = dict(obs)
             oh = np.zeros_like(obs["meta_ep_onehot"])
             oh[:, 0] = 1
