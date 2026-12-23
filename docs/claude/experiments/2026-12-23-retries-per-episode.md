@@ -37,3 +37,14 @@ retries, 2 with none), all 3 attempts, half speed, labelled with reach count, li
 Checked frames: misses are real (hand closes over the cube, lifts without it, re-approaches). Some counted retries come
 after a success (lift, drop, re-grasp): nominal RFS 28% / ICL 14% of retries, hard RFS 15% / ICL 5%. Use
 retries_to_succ (retries before the first success) to exclude them.
+
+## Retrain with explicit outcome signals in memory (launched 2026-12-23)
+`memory_inputs: proprio_outcome` (`scripts/reinforcement_learning/sb3/rfs/outcome_obs.py`, config
+`configs/rl/arm_reform_ppo_joint_recurrent_outcome_cfg.yaml`, commit 2ff2f51): 22-dim meta_outcome for actor and critic
+LSTMs (current grasp/lift/success state; miss/grasp/lift/success/drop events; miss count, closest distance and offset of
+the last miss; previous-attempt summary). Miss distance/offset use the sim cube pose (privileged).
+Otherwise identical to the noise-trained ICL: distill 300 rollouts from flat 700, then PPO 300 from distill ckpt 300.
+- Smoke 682208 -> 682209 -> 682210 passed.
+- Distill tillicum 682238 -> `logs/rfs/RecurrentCubeSafety_dyn700outcome_distill_s1_h200_682238`
+- PPO 682239 (afterok) -> `logs/rfs/RecurrentCubeSafety_dyn700outcome_ppo_s1_h200_682239`
+- Eval 682240 (afterok, `--outcome_obs`, 5 sim2real conditions, 600 meta-episodes) -> `logs/eval/retries/outcome`
