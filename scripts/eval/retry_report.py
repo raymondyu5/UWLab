@@ -131,6 +131,10 @@ def main():
     axes[1, 0].set_ylabel("share of episodes with\n1 / 2 / 3+ retries (light to dark)")
     h, l = axes[0, 0].get_legend_handles_labels()
     fig.legend(h, l, loc="upper center", ncol=len(pols), frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.95))
+    from matplotlib.patches import Patch
+    axes[1, -1].legend([Patch(color="#444444", alpha=a) for a in (0.35, 0.65, 1.0)],
+                       ["1 retry", "2 retries", "3+ retries"], fontsize=8, frameon=False, loc="upper right",
+                       title="bar height = share with any retry", title_fontsize=8)
     fig.suptitle("Retries within an episode across the 3 attempts of a meta-episode", fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.91))
     fig.savefig(args.out + ".png", dpi=150)
