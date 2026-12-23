@@ -365,7 +365,8 @@ def main():
                                   physics_terms=("randomize_object_material", "randomize_object_mass")
                                   + (("randomize_arm_gain_delay",) if args_cli.dyn_rand else ()))
         # also turns on warmup after auto-resets: every attempt has the same length
-        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc, teacher_obs=args_cli.distill)
+        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc, teacher_obs=args_cli.distill,
+                            outcome_obs=ppo_cfg.get("memory_inputs") == "proprio_outcome")
         if args_cli.noise_curriculum > 0:
             meta.set_curriculum(1.0)  # MetaTrainLogCallback decays it
         print(f"[INFO] Meta-episodes: {args_cli.meta_episodes} episodes, object pose pinned, "

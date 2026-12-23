@@ -165,6 +165,7 @@ class RFSWrapper:
 
         # Optional meta-episode manager (meta_episode.MetaEpisodeManager), set via attach_meta().
         self.meta = None
+        self.outcome = None  # outcome_obs.OutcomeTracker (attach_meta(outcome_obs=True)): meta_outcome obs key
         self.last_inner_reset: torch.Tensor | None = None  # any env reset during the last step() (inner or meta)
         # Run the env's internal warmup plus num_warmup_steps after auto-resets too (set by attach_meta), so every
         # episode has the same number of policy steps as the first one after an explicit reset().
@@ -318,7 +319,7 @@ class RFSWrapper:
             **kwargs,
         )
 
-    def attach_meta(self, meta, base_clean_pc: bool = False, teacher_obs: bool = False) -> None:
+    def attach_meta(self, meta, base_clean_pc: bool = False, teacher_obs: bool = False, outcome_obs: bool = False) -> None:
         """Enable meta-episodes: ``done`` fires only when a reset starts a new meta-episode, and the PPO obs get
         ``meta_*`` keys (ignored by the actor_/critic_ feature extractors; consumed by the recurrent policy):
           meta_ep_onehot (n_episodes): attempt index; meta_inner_reset (1): first obs after a reset;
@@ -329,6 +330,8 @@ class RFSWrapper:
         teacher_obs: also add teacher_pcd_emb (clean-cloud embedding, for distilling from a flat policy that sees the
         clean cloud). Works with either base cloud: with a noisy base the teacher's (residual, steering) labels are
         what the teacher would output on the clean cloud, executed through a base that sees the noisy cloud.
+        outcome_obs: also add meta_outcome (outcome_obs.py: misses / grasps / lifts / successes of the current
+        attempt and a summary of the previous one; for memory_inputs="proprio_outcome").
         Call before building the SB3 vec env (it reads the obs space at construction)."""
         self.meta = meta
         self.warmup_on_auto_reset = True
@@ -343,6 +346,10 @@ class RFSWrapper:
                              "meta_prev_reward": box(1)})
         if self.teacher_obs:
             space.spaces["teacher_pcd_emb"] = box(self.policy.pcd_feat_dim)
+        if outcome_obs:
+            from outcome_obs import OUTCOME_DIM, OutcomeTracker
+            self.outcome = OutcomeTracker(self.env.unwrapped)
+            space.spaces["meta_outcome"] = box(OUTCOME_DIM)
 
     def attach_env_factors(self, provider) -> None:
         """RMA: add the true dynamics of each env to the PPO obs (privileged). Call before building the SB3 vec env."""
@@ -362,6 +369,8 @@ class RFSWrapper:
         out["policy"]["meta_inner_reset"] = m.inner_reset.float().unsqueeze(-1)
         out["policy"]["meta_alpha"] = m.alpha.unsqueeze(-1).clone()
         n, dev = self.num_envs, self.device
+        if self.outcome is not None:
+            out["policy"]["meta_outcome"] = self.outcome.obs()
         if self._ppo_history_buf is None:  # no PPO obs at all (e.g. evaluating the base policy alone): no memory keys
             m.inner_reset.zero_()
             return out
@@ -885,6 +894,8 @@ class RFSWrapper:
             discount *= self.gamma
             self.last_obs = obs
             any_reset |= terminated | truncated
+            if self.outcome is not None:
+                self.outcome.update(terminated | truncated, self.meta.meta_start)
         if self._skip_intermediate_obs:
             self.unwrapped._skip_obs_compute = False
         if profiling:
@@ -1042,6 +1053,8 @@ class RFSWrapper:
             self.finger_filter(current_finger)
 
         self._do_warmup()
+        if self.outcome is not None:
+            self.outcome.clear_all()
         if self._needs_pcd_embedding:
             self.last_pcd_embedding = self._compute_pcd_embedding()
         # Initialize PPO history with post-warmup obs (fills all n_obs_steps frames).

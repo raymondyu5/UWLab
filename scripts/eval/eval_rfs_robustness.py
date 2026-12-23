@@ -65,6 +65,9 @@ parser.add_argument("--num_trials", type=int, default=2)
 parser.add_argument("--seed", type=int, default=1)
 parser.add_argument("--output_dir", type=str, required=True)
 parser.add_argument("--video", action="store_true", default=False)
+parser.add_argument("--outcome_obs", action="store_true", default=False,
+                    help="meta-episodes: add the meta_outcome obs (policies trained with memory_inputs=proprio_outcome; "
+                         "other recurrent policies then fail to load, so evaluate them in a separate run)")
 parser.add_argument("--memory_ablation", type=str, default="none", choices=["none", "reset", "shuffle", "onehot1", "fresh"],
                     help="recurrent policies, metacube: what the policy carries into attempts 2+. reset: zero LSTM "
                          "state; shuffle: LSTM state of the env len(meta_levels) away (same noise level, different "
@@ -625,7 +628,7 @@ def main():
     if use_meta:
         meta = MetaEpisodeManager(isaac_env, n_episodes=args_cli.meta_episodes, alpha_range=(0.0, 0.0), cube_only=True,
                                   fixed_noise=args_cli.fixed_noise)
-        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc)
+        rfs_env.attach_meta(meta, base_clean_pc=args_cli.base_clean_pc, outcome_obs=args_cli.outcome_obs)
     sb3_env = Sb3VecEnvWrapper(rfs_env)
     global DYN
     if args_cli.dyn_rand:

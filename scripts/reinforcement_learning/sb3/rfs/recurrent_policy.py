@@ -46,6 +46,8 @@ META_ACTOR_KEYS = ("meta_ep_onehot", "meta_inner_reset")
 # memory_inputs="proprio": the actor LSTM sees only these (no point cloud); the reward is symlog-squashed.
 META_PROPRIO_KEYS = ("meta_proprio", "meta_prev_action", "meta_prev_reward", "meta_ep_onehot", "meta_inner_reset")
 META_CRITIC_KEYS = ("meta_ep_onehot", "meta_inner_reset", "meta_alpha")
+# memory_inputs="proprio_outcome": proprio memory + explicit attempt outcomes (outcome_obs.py), for actor and critic.
+META_OUTCOME_KEYS = META_PROPRIO_KEYS + ("meta_outcome",)
 
 
 def lstm_masked(lstm: nn.LSTM, x: th.Tensor, state: tuple, starts: th.Tensor):
@@ -70,13 +72,15 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
                  memory_adam_eps: float | None = None, memory_inputs: str = "features", **kwargs):
         self.lstm_hidden = int(lstm_hidden)
         self.memory_adam_eps = memory_adam_eps
-        assert memory_inputs in ("features", "proprio"), memory_inputs
+        assert memory_inputs in ("features", "proprio", "proprio_outcome"), memory_inputs
         self.memory_inputs = memory_inputs
-        self._meta_actor_keys = META_ACTOR_KEYS if memory_inputs == "features" else META_PROPRIO_KEYS
-        missing = [k for k in set(META_CRITIC_KEYS) | set(self._meta_actor_keys) if k not in observation_space.spaces]
+        self._meta_actor_keys = {"features": META_ACTOR_KEYS, "proprio": META_PROPRIO_KEYS,
+                                 "proprio_outcome": META_OUTCOME_KEYS}[memory_inputs]
+        self._meta_critic_keys = META_CRITIC_KEYS + (("meta_outcome",) if memory_inputs == "proprio_outcome" else ())
+        missing = [k for k in set(self._meta_critic_keys) | set(self._meta_actor_keys) if k not in observation_space.spaces]
         assert not missing, f"recurrent policy needs meta obs keys {missing} (RFSWrapper.attach_meta)"
         self._meta_actor_dim = sum(int(np.prod(observation_space[k].shape)) for k in self._meta_actor_keys)
-        self._meta_critic_dim = sum(int(np.prod(observation_space[k].shape)) for k in META_CRITIC_KEYS)
+        self._meta_critic_dim = sum(int(np.prod(observation_space[k].shape)) for k in self._meta_critic_keys)
         super().__init__(observation_space, action_space, lr_schedule, **kwargs)
         if memory_adam_eps is not None:
             # The memory parameters' gradients are ~1e-7..1e-10 (actor LSTM), far below Adam's eps (1e-5), so Adam's
@@ -137,7 +141,7 @@ class RecurrentAsymmetricPolicy(AsymmetricActorCriticPolicy):
         f_a = self.pi_features_extractor({k: obs[k].float() for k in self._actor_space.spaces})
         f_c = self.vf_features_extractor({k: obs[k].float() for k in self._critic_space.spaces})
         m_a = th.cat([self._meta_in(obs, k) for k in self._meta_actor_keys], -1)
-        m_c = th.cat([obs[k].float().flatten(1) for k in META_CRITIC_KEYS], -1)
+        m_c = th.cat([obs[k].float().flatten(1) for k in self._meta_critic_keys], -1)
         return f_a, f_c, m_a, m_c
 
     @staticmethod
