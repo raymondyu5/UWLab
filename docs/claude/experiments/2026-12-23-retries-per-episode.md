@@ -1,0 +1,32 @@
+# Retries per episode across meta-episode attempts (2026-12-23)
+
+Question: how often do RFS and the ICL (recurrent) cube policies retry within an episode, and does ICL retry less on
+later attempts? Goal: make later attempts retry less.
+
+- Metric (`scripts/eval/retry_report.py`): a reach starts when the mean fingertip -> cube distance < 12 cm and ends when
+  it is > 20 cm with the cube not lifted; retries = reaches - 1. Episodes are 123 steps, so ~3 reaches at most.
+- Data: sim2real realistic shifts from 2026-12-12 (tillicum 635867/635868, `logs/eval/recurrent_safety/s2r_{a,b}`),
+  600 3-attempt meta-episodes per policy x condition. Copied to `logs/eval/retries/src/`.
+- New: no-history ablation of the noise-trained PPO (`--memory_ablation fresh`: LSTM reset + attempt-1 one-hot before
+  attempts 2-3), tillicum 682165 -> `logs/eval/retries/nohist`.
+- Policies: RFS 700 (flat), ICL noise-trained PPO (`RecurrentCubeSafety_dyn700d300_ppo_s1_h200_627833/model_000300`),
+  ICL no-noise PPO (`..._dyn700nonoise_ppo_s1_h200_630582/model_000300`), noise-trained without history.
+- Plot: `logs/eval/retries/retries_s2r_variants.png` (+ .json).
+
+Mean retries per episode, attempt 1 / 2 / 3 (se ~.03):
+
+| condition | RFS 700 | ICL noisy | ICL no-noise | ICL noisy, no history |
+|---|---|---|---|---|
+| nominal | .07/.08/.10 | .28/.26/.25 | .06/.05/.06 | .29/.37/.35 |
+| mild | .47/.51/.52 | .73/.60/.52 | .51/.43/.43 | .70/.67/.68 |
+| hard | .66/.67/.71 | .80/.70/.62 | .69/.77/.68 | .76/.72/.73 |
+| hard x1.25 | .75/.71/.76 | .71/.69/.61 | .77/.84/.77 | .70/.67/.65 |
+| hard x1.5 | .62/.64/.66 | .61/.64/.59 | .80/.78/.74 | .61/.60/.66 |
+
+- Only the noise-trained ICL with memory retries less on later attempts (mild -.21, hard -.18, x1.25 -.10). Without
+  history the same weights stay flat, so the drop comes from what memory carries across attempts.
+- Noise training raises attempt-1 retries (nominal .28 vs .07 RFS / .06 no-noise); later attempts only bring it back to
+  about RFS level under mild/hard.
+- No-noise ICL behaves like RFS: flat across attempts, lowest retries without shift, highest under hard x1.25/x1.5.
+- Feedback available to the memory: joint positions, previous action, symlog previous reward (grasp +1, lift +5,
+  success +10), attempt one-hot, reset flag. No explicit retry penalty or attempt-outcome signal.

@@ -68,7 +68,7 @@ def stats(x: np.ndarray) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", action="append", required=True)
-    ap.add_argument("--policy", action="append", required=True, help="tag substring:label (first = baseline)")
+    ap.add_argument("--policy", action="append", required=True, help="tag substring[!excluded substring]:label (first = baseline)")
     ap.add_argument("--out", default="logs/eval/retries/retries")
     args = ap.parse_args()
     pols = [p.split(":", 1) for p in args.policy]
@@ -77,7 +77,8 @@ def main():
         for f in sorted(glob.glob(os.path.join(glob.escape(d), "traces__*_att1.npz"))):
             name = os.path.basename(f)[len("traces__"):-len("_att1.npz")]
             for sub, lab in pols:
-                if sub not in name:
+                inc, _, exc = sub.partition("!")  # "<substring>!<excluded substring>"
+                if inc not in name or (exc and exc in name):
                     continue
                 cond = name.split("__")[-1]
                 cname = COND_NAMES.get(cond, cond)
