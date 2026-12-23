@@ -110,7 +110,6 @@ def main():
             se = [res[lab][c][k]["retries"]["se"] for k in (1, 2, 3)]
             ax.errorbar([1, 2, 3], m, yerr=1.96 * np.array(se), color=col, marker="o", ms=4, capsize=0, label=lab)
         ax.set_title(c, fontsize=10)
-        ax.set_ylim(bottom=0)
         ax.set_xticks([1, 2, 3])
         ax.spines[["top", "right"]].set_visible(False)
         ax = axes[1, j]
@@ -127,16 +126,17 @@ def main():
         ax.set_xticks([1, 2, 3])
         ax.set_xlabel("attempt")
         ax.spines[["top", "right"]].set_visible(False)
+    axes[0, 0].set_ylim(bottom=0)
     axes[0, 0].set_ylabel("mean retries per episode\n(95% CI)")
     axes[1, 0].set_ylabel("share of episodes with\n1 / 2 / 3+ retries (light to dark)")
     h, l = axes[0, 0].get_legend_handles_labels()
     fig.legend(h, l, loc="upper center", ncol=len(pols), frameon=False, fontsize=10, bbox_to_anchor=(0.5, 0.95))
     from matplotlib.patches import Patch
-    axes[1, -1].legend([Patch(color="#444444", alpha=a) for a in (0.35, 0.65, 1.0)],
-                       ["1 retry", "2 retries", "3+ retries"], fontsize=8, frameon=False, loc="upper right",
-                       title="bar height = share with any retry", title_fontsize=8)
+    fig.legend([Patch(color="#444444", alpha=a) for a in (0.35, 0.65, 1.0)],
+               ["1 retry", "2 retries", "3+ retries  (bottom row; bar height = share of episodes with any retry)"],
+               loc="upper center", ncol=3, frameon=False, fontsize=9, bbox_to_anchor=(0.5, 0.905))
     fig.suptitle("Retries within an episode across the 3 attempts of a meta-episode", fontsize=11)
-    fig.tight_layout(rect=(0, 0, 1, 0.91))
+    fig.tight_layout(rect=(0, 0, 1, 0.86), h_pad=2.0)
     fig.savefig(args.out + ".png", dpi=150)
     print("->", args.out + ".png")
 
